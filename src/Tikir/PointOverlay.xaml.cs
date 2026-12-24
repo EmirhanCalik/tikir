@@ -348,7 +348,14 @@ public partial class PointOverlay : Window
 
     // Events
 
-    private void OnEmptySpot(object sender, MouseButtonEventArgs e) => AddPoint(ToScreen(e.GetPosition(Root)));
+    private void OnEmptySpot(object sender, MouseButtonEventArgs e)
+    {
+        // The second click of a double click can arrive before the new marker is under the mouse.
+        if (e.ClickCount == 1)
+        {
+            AddPoint(ToScreen(e.GetPosition(Root)));
+        }
+    }
 
     private void OnPanelMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true; // not an empty spot
 

@@ -369,10 +369,14 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         });
 
         var first = new MacroStep(InputBinding.LeftClick, new ScreenPoint(300, 400), 1, TimeSpan.Zero);
-        sender.Press(first);
-        sender.Release(first);
-        Until.True(() => _wpf.Run(() => Overlay.AllMarkers.Count) == 1, "point added by a click");
-        Assert.Equal(first.Position, _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])));
+        for (var i = 0; i < 2; i++) // a fast double click still adds one point
+        {
+            sender.Press(first);
+            sender.Release(first);
+        }
+
+        Until.True(() => _wpf.Run(() => Overlay.AllMarkers.Any(m => m.IsMouseOver)), "marker under the mouse");
+        Assert.Equal(first.Position, Assert.Single(_wpf.Run(() => Overlay.AllMarkers.Select(PixelUnder).ToList())));
 
         sender.Press(first);
         Thread.Sleep(100);
