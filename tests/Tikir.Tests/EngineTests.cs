@@ -161,6 +161,25 @@ public sealed class RepeatEngineTests : IDisposable
     }
 
     [Fact]
+    public void Clear_stops_and_forgets_the_last_run()
+    {
+        _engine.Plan = Plan(200, limit: 3);
+        _engine.Start();
+        Until.True(() => _engine.State == EngineState.LimitReached, "limit reached");
+        _engine.Clear();
+        Assert.Equal((EngineState.Idle, 0L), (_engine.State, _engine.Count));
+
+        _engine.Plan = Plan(200);
+        _engine.Start();
+        Until.True(() => _engine.Count > 2, "running");
+        _engine.Clear();
+        Thread.Sleep(50);
+        Assert.Equal((EngineState.Idle, 0L), (_engine.State, _engine.Count));
+        _engine.Start();
+        Until.True(() => _engine.Count > 2, "running again");
+    }
+
+    [Fact]
     public void Slow_rate_can_be_stopped_at_once()
     {
         _engine.Plan = Plan(0.1);

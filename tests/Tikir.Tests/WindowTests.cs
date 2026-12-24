@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -83,12 +84,9 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         _wpf = wpf;
         _window = wpf.Run(() =>
         {
-            var settings = new AppSettings
-            {
-                Trigger = InputBinding.Key(0x86),
-                Output = InputBinding.Key(0x87),
-                Language = AppLanguage.Turkish,
-            };
+            var settings = new AppSettings { Language = AppLanguage.Turkish };
+            settings.Macro.Trigger = InputBinding.Key(0x86);
+            settings.Macro.Output = InputBinding.Key(0x87);
             var window = new MainWindow(settings, _file) 
             {
                 ShowActivated = false,
@@ -162,7 +160,7 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         Press(InputBinding.Key(0x85)); // F22
         Until.True(() => _wpf.Run(() => _window.OutputCap.Legend) == "F22", "new key");
         Assert.False(_wpf.Run(() => _window.OutputCap.IsListening));
-        Assert.Equal(0x85, Saved().Output.VirtualKey);
+        Assert.Equal(0x85, Saved().Macro.Output.VirtualKey);
     }
 
     [Fact]
@@ -233,8 +231,8 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
             _window.PointsOption.IsChecked = true; // the points are still there
             Assert.Equal(2, _window.Engine.Plan.Steps.Count);
         });
-        Assert.True(Saved().UsePoints);
-        Assert.Equal(2, Saved().Points.Count);
+        Assert.True(Saved().Macro.UsePoints);
+        Assert.Equal(2, Saved().Macro.Points.Count);
     }
 
     [Fact]
@@ -249,7 +247,7 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
             Assert.True(_window.PointerOption.IsChecked);
             Assert.Equal("F24", _window.OutputCap.Legend);
         });
-        Assert.False(Saved().UsePoints);
+        Assert.False(Saved().Macro.UsePoints);
     }
 
     [Fact]
@@ -403,6 +401,120 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         Assert.Equal(string.Join(" ", place, place, place), target.Clicks);
     }
 
+    private void Choose(int item) => _window.CreateMacroMenu().Items.OfType<MenuItem>().ElementAt(item)
+        .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+    private string[] MenuTexts() => _window.CreateMacroMenu().Items.OfType<MenuItem>().Select(i => (string)i.Header).ToArray();
+
+    [Fact]
+    public void Each_saved_macro_keeps_its_own_values()
+    {
+        _wpf.Run(() =>
+        {
+            _window.RateBox.Text = "25";
+            _window.LimitBox.Text = "7";
+            _window.ToggleOption.IsChecked = true;
+            Choose(1); // Makro 1 is item 0, New macro is item 1
+            Assert.Equal("Makro 2", _window.NameBox.Text);
+            _window.NameBox.Text = "Balık_tut";
+            _window.FinishRename(keep: true);
+            Assert.Equal("Balık_tut", _window.MacroName.Text);
+            Assert.Equal(("10", "0", true), (_window.RateBox.Text, _window.LimitBox.Text, _window.HoldOption.IsChecked == true));
+            Assert.Equal("F6", _window.TriggerCap.Legend);
+            _window.RateBox.Text = "3";
+
+            Choose(0);
+            Assert.Equal("Makro 1", _window.MacroName.Text);
+            Assert.Equal(("25", "7", true), (_window.RateBox.Text, _window.LimitBox.Text, _window.ToggleOption.IsChecked == true));
+            Assert.Equal("F23", _window.TriggerCap.Legend);
+            Assert.Equal(7, _window.Engine.Plan.Limit);
+            Assert.Equal(0x87, Assert.Single(_window.Engine.Plan.Steps).Output.VirtualKey);
+        });
+        Assert.Equal("Makro 1:25|Balık_tut:3", string.Join("|", Saved().Macros.Select(m => m.Name + ":" + m.Rate)));
+        Assert.Equal(0, Saved().Selected);
+    }
+
+    [Fact]
+    public void Only_the_macro_in_use_listens_to_its_trigger()
+    {
+        _wpf.Run(() =>
+        {
+            _window.ToggleOption.IsChecked = true;
+            Choose(2); // a copy, in use from now on
+            Click(_window.TriggerCap);
+        });
+        Press(InputBinding.Key(0x85));
+        Until.True(() => _wpf.Run(() => _window.TriggerCap.Legend) == "F22", "new trigger");
+        Press(InputBinding.Key(0x86)); // the trigger of Makro 1
+        Thread.Sleep(100);
+        Assert.False(_window.Engine.IsRunning);
+        Press(InputBinding.Key(0x85));
+        Until.True(() => _window.Engine.IsRunning, "running");
+
+        _wpf.Run(() => Choose(0)); // changing the macro stops the run
+        Assert.False(_window.Engine.IsRunning);
+        Assert.Equal(0, _window.Engine.Count);
+        Press(InputBinding.Key(0x86));
+        Until.True(() => _window.Engine.IsRunning, "Makro 1 running");
+    }
+
+    [Fact]
+    public void Points_belong_to_their_macro()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(10, 20));
+            Choose(1); // closes the editor and keeps the point in Makro 1
+            Assert.Null(_window.Overlay);
+            Assert.True(_window.PointerOption.IsChecked);
+            Assert.Equal(Visibility.Visible, _window.RatePanel.Visibility);
+            Choose(0);
+            Assert.Null(_window.Overlay);
+            Assert.True(_window.PointsOption.IsChecked);
+            Assert.Equal("1 nokta", _window.OutputCap.Legend);
+            Assert.Equal(At(10, 20), Assert.Single(_window.Engine.Plan.Steps).Position);
+        });
+    }
+
+    [Fact]
+    public void Deleting_a_macro_asks_first_and_the_last_one_stays()
+    {
+        _wpf.Run(() =>
+        {
+            Assert.False(_window.CreateMacroMenu().Items.OfType<MenuItem>().Last().IsEnabled);
+            Choose(1);
+            var remove = _window.CreateMacroMenu().Items.OfType<MenuItem>().Last();
+            Assert.True(remove.StaysOpenOnClick);
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Silmek için yeniden tıkla", remove.Header);
+            Assert.Equal(6, MenuTexts().Length);
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("Makro 1", MenuTexts()[0]);
+            Assert.Equal(5, MenuTexts().Length);
+            Assert.Equal("Makro 1", _window.MacroName.Text);
+        });
+        Assert.Single(Saved().Macros);
+    }
+
+    [Fact]
+    public void Renaming_can_be_cancelled_and_an_empty_name_is_ignored()
+    {
+        _wpf.Run(() =>
+        {
+            foreach (var (text, keep, expected) in new[] { ("Yeni", false, "Makro 1"), ("  ", true, "Makro 1"), ("Yeni", true, "Yeni") })
+            {
+                Choose(3);
+                Assert.Equal(Visibility.Visible, _window.NameBox.Visibility);
+                _window.NameBox.Text = text;
+                _window.FinishRename(keep);
+                Assert.Equal(Visibility.Visible, _window.MacroButton.Visibility);
+                Assert.Equal(expected, _window.MacroName.Text);
+            }
+        });
+        Assert.Equal("Yeni", Saved().Macro.Name);
+    }
+
     private ScreenPoint PixelUnder(PointMarker marker)
     {
         // Not marker.PointToScreen: it rounds the centre of a pixel up to the next one.
@@ -427,6 +539,6 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         Until.True(() => _wpf.Run(() => _window.StopButton.IsEnabled && _window.OutputCap.IsActive), "running");
         _wpf.Run(() => Click(_window.StopButton));
         Until.True(() => _wpf.Run(() => !_window.StopButton.IsEnabled && !_window.OutputCap.IsActive), "stopped");
-        Assert.Equal(TriggerMode.Toggle, Saved().Mode);
+        Assert.Equal(TriggerMode.Toggle, Saved().Macro.Mode);
     }
 }

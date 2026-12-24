@@ -123,6 +123,20 @@ public sealed class RepeatEngine : IDisposable
         _wake.Set();
     }
 
+    /// <summary>Stops and forgets the last run, for a change to another macro.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _running = false;
+            _run++; // a press that is happening right now no longer counts
+            _state = EngineState.Idle;
+            Interlocked.Exchange(ref _count, 0);
+        }
+
+        _wake.Set();
+    }
+
     public void Dispose()
     {
         lock (_gate)

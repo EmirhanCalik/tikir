@@ -74,6 +74,15 @@ public class SendInputTests
         Assert.False(OwnWindow.IsEditingKey(0x75)); // F6
         Assert.False(OwnWindow.IsEditingKey(0x41)); // A
     }
+
+    [Theory]
+    [InlineData(0x41, TextEditing.None, false)] // A
+    [InlineData(0x41, TextEditing.Number, false)]
+    [InlineData(0x41, TextEditing.Name, true)]
+    [InlineData(0x35, TextEditing.None, false)] // 5
+    [InlineData(0x35, TextEditing.Number, true)]
+    public void A_trigger_that_is_being_typed_does_not_run(int key, TextEditing editing, bool typing) =>
+        Assert.Equal(typing, OwnWindow.IsTyping(key, editing));
 }
 
 /// <summary>

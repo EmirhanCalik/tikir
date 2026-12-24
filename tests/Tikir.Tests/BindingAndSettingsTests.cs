@@ -148,24 +148,20 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Saved_settings_load_again()
     {
-        var saved = new AppSettings
-        {
-            Trigger = InputBinding.Mouse(InputKind.X1Button),
-            Output = InputBinding.Key(0x1B, 1),
-            Mode = TriggerMode.Toggle,
-            Rate = 12.5,
-            Limit = 40,
-            Language = AppLanguage.English,
-            Theme = AppTheme.Light,
-        };
+        var saved = new AppSettings { Language = AppLanguage.English, Theme = AppTheme.Light };
+        saved.Macro.Trigger = InputBinding.Mouse(InputKind.X1Button);
+        saved.Macro.Output = InputBinding.Key(0x1B, 1);
+        saved.Macro.Mode = TriggerMode.Toggle;
+        saved.Macro.Rate = 12.5;
+        saved.Macro.Limit = 40;
         Assert.True(saved.Save(FilePath));
 
         var loaded = AppSettings.Load(FilePath, new AppSettings());
-        Assert.Equal(saved.Trigger, loaded.Trigger);
-        Assert.Equal(saved.Output, loaded.Output);
-        Assert.Equal(saved.Mode, loaded.Mode);
-        Assert.Equal(saved.Rate, loaded.Rate);
-        Assert.Equal(saved.Limit, loaded.Limit);
+        Assert.Equal(saved.Macro.Trigger, loaded.Macro.Trigger);
+        Assert.Equal(saved.Macro.Output, loaded.Macro.Output);
+        Assert.Equal(saved.Macro.Mode, loaded.Macro.Mode);
+        Assert.Equal(saved.Macro.Rate, loaded.Macro.Rate);
+        Assert.Equal(saved.Macro.Limit, loaded.Macro.Limit);
         Assert.Equal(saved.Language, loaded.Language);
         Assert.Equal(saved.Theme, loaded.Theme);
     }
@@ -173,18 +169,19 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Saved_points_load_again()
     {
-        var saved = new AppSettings { UsePoints = true };
-        saved.Points.Add(new MacroPoint(new ScreenPoint(-1200, 45)) { Output = InputBinding.Key(0x1B, 1), Times = 3, WaitMs = 750 });
-        saved.Points.Add(new MacroPoint(new ScreenPoint(8, 9)));
+        var saved = new AppSettings();
+        saved.Macro.UsePoints = true;
+        saved.Macro.Points.Add(new MacroPoint(new ScreenPoint(-1200, 45)) { Output = InputBinding.Key(0x1B, 1), Times = 3, WaitMs = 750 });
+        saved.Macro.Points.Add(new MacroPoint(new ScreenPoint(8, 9)));
         Assert.True(saved.Save(FilePath));
 
         var loaded = AppSettings.Load(FilePath, new AppSettings());
-        Assert.True(loaded.UsePoints);
-        Assert.Equal(2, loaded.Points.Count);
-        var first = loaded.Points[0];
+        Assert.True(loaded.Macro.UsePoints);
+        Assert.Equal(2, loaded.Macro.Points.Count);
+        var first = loaded.Macro.Points[0];
         Assert.Equal(
             (new ScreenPoint(-1200, 45), "Key:27:1:0", 3, 750), (first.Position, first.Output.Serialize(), first.Times, first.WaitMs));
-        Assert.Equal((new ScreenPoint(8, 9), 1, 100), (loaded.Points[1].Position, loaded.Points[1].Times, loaded.Points[1].WaitMs));
+        Assert.Equal((new ScreenPoint(8, 9), 1, 100), (loaded.Macro.Points[1].Position, loaded.Macro.Points[1].Times, loaded.Macro.Points[1].WaitMs));
     }
 
     [Fact]
@@ -192,9 +189,9 @@ public sealed class AppSettingsTests : IDisposable
     {
         Write("{\"rate\":25,\"output\":\"LeftButton\"}");
         var loaded = AppSettings.Load(FilePath, new AppSettings());
-        Assert.Equal(25, loaded.Rate);
-        Assert.False(loaded.UsePoints);
-        Assert.Empty(loaded.Points);
+        Assert.Equal(25, loaded.Macro.Rate);
+        Assert.False(loaded.Macro.UsePoints);
+        Assert.Empty(loaded.Macro.Points);
     }
 
     [Fact]
@@ -202,7 +199,7 @@ public sealed class AppSettingsTests : IDisposable
     {
         Write("{\"usePoints\":true,\"points\":[null,{\"x\":1,\"y\":2,\"output\":\"??\"},"
             + "{\"x\":3,\"y\":4,\"output\":\"LeftButton\",\"times\":-5,\"waitMs\":0}]}");
-        var point = Assert.Single(AppSettings.Load(FilePath, new AppSettings()).Points);
+        var point = Assert.Single(AppSettings.Load(FilePath, new AppSettings()).Macro.Points);
         Assert.Equal((new ScreenPoint(3, 4), 1, NumberRules.MinWaitMs), (point.Position, point.Times, point.WaitMs));
     }
 
@@ -210,7 +207,7 @@ public sealed class AppSettingsTests : IDisposable
     public void Points_mode_without_a_usable_point_is_off()
     {
         Write("{\"usePoints\":true,\"points\":[]}");
-        Assert.False(AppSettings.Load(FilePath, new AppSettings()).UsePoints);
+        Assert.False(AppSettings.Load(FilePath, new AppSettings()).Macro.UsePoints);
     }
 
     [Theory]
@@ -237,12 +234,56 @@ public sealed class AppSettingsTests : IDisposable
     {
         Write("{\"trigger\":\"??\",\"output\":\"RightButton\",\"mode\":\"7\",\"rate\":99999,\"limit\":-4,\"theme\":\"Pink\"}");
         var loaded = AppSettings.Load(FilePath, new AppSettings { Theme = AppTheme.Light });
-        Assert.Equal(new AppSettings().Trigger, loaded.Trigger);
-        Assert.Equal(InputKind.RightButton, loaded.Output.Kind);
-        Assert.Equal(TriggerMode.Hold, loaded.Mode);
-        Assert.Equal(NumberRules.MaxRate, loaded.Rate);
-        Assert.Equal(0, loaded.Limit);
+        Assert.Equal(new AppSettings().Macro.Trigger, loaded.Macro.Trigger);
+        Assert.Equal(InputKind.RightButton, loaded.Macro.Output.Kind);
+        Assert.Equal(TriggerMode.Hold, loaded.Macro.Mode);
+        Assert.Equal(NumberRules.MaxRate, loaded.Macro.Rate);
+        Assert.Equal(0, loaded.Macro.Limit);
         Assert.Equal(AppTheme.Light, loaded.Theme);
+    }
+
+    [Fact]
+    public void Every_saved_macro_loads_again_with_the_one_in_use()
+    {
+        var saved = new AppSettings { Language = AppLanguage.English };
+        saved.Macro.Name = "Çiftlik_1";
+        saved.Macro.Rate = 3;
+        Assert.True(saved.AddMacro());
+        saved.Macro.Output = InputBinding.Key(0x1B, 1);
+        saved.Macro.Points.Add(new MacroPoint(new ScreenPoint(1, 2)));
+        Assert.True(saved.AddMacro());
+        saved.Selected = 1;
+        Assert.True(saved.Save(FilePath));
+
+        var loaded = AppSettings.Load(FilePath, new AppSettings());
+        Assert.Equal("Çiftlik_1|Macro 1|Macro 2", string.Join("|", loaded.Macros.Select(m => m.Name)));
+        Assert.Equal(1, loaded.Selected);
+        Assert.Equal(0x1B, loaded.Macro.Output.VirtualKey);
+        Assert.Single(loaded.Macro.Points);
+        Assert.Equal(3, loaded.Macros[0].Rate);
+        Assert.Empty(loaded.Macros[0].Points);
+    }
+
+    [Fact]
+    public void Damaged_macros_do_not_take_the_others_with_them()
+    {
+        Write("{\"selected\":9,\"language\":\"English\",\"macros\":[null,{\"name\":\"  \",\"rate\":-1},{\"name\":\"Mine\",\"trigger\":\"??\",\"rate\":7}]}");
+        var loaded = AppSettings.Load(FilePath, new AppSettings());
+        Assert.Equal("Macro 1|Mine", string.Join("|", loaded.Macros.Select(m => m.Name)));
+        Assert.Equal(NumberRules.MinRate, loaded.Macros[0].Rate);
+        Assert.Equal((1, 7.0), (loaded.Selected, loaded.Macro.Rate));
+    }
+
+    [Theory]
+    [InlineData("{\"macros\":[]}")]
+    [InlineData("{\"macros\":[null],\"selected\":-3}")]
+    [InlineData("{}")]
+    public void There_is_always_one_macro(string content)
+    {
+        Write(content);
+        var loaded = AppSettings.Load(FilePath, new AppSettings { Language = AppLanguage.English });
+        Assert.Equal("Macro 1", Assert.Single(loaded.Macros).Name);
+        Assert.Equal(new AppSettings().Macro.Trigger, loaded.Macro.Trigger);
     }
 
     [Fact]
@@ -265,6 +306,90 @@ public sealed class AppSettingsTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, content);
+    }
+}
+
+public class SavedMacroTests
+{
+    private readonly AppSettings _settings = AppSettings.CreateDefault(CultureInfo.GetCultureInfo("en-US"), systemUsesLightTheme: false);
+
+    private string Names => string.Join("|", _settings.Macros.Select(m => m.Name));
+
+    [Fact]
+    public void New_macros_get_the_first_free_number_and_are_in_use()
+    {
+        _settings.AddMacro();
+        _settings.AddMacro();
+        _settings.Selected = 1;
+        Assert.True(_settings.RemoveMacro());
+        Assert.Equal("Macro 1|Macro 3", Names);
+        Assert.Equal("Macro 3", _settings.Macro.Name); // the next one took its place
+        _settings.AddMacro();
+        Assert.Equal("Macro 1|Macro 3|Macro 2", Names);
+        Assert.Equal(2, _settings.Selected);
+    }
+
+    [Fact]
+    public void Removing_the_last_in_the_list_selects_the_one_before()
+    {
+        _settings.AddMacro();
+        Assert.True(_settings.RemoveMacro());
+        Assert.Equal(0, _settings.Selected);
+        Assert.False(_settings.RemoveMacro()); // one always stays
+        Assert.Equal("Macro 1", Names);
+    }
+
+    [Fact]
+    public void A_copy_has_the_same_values_and_shares_nothing()
+    {
+        var first = _settings.Macro;
+        first.Name = "Farm";
+        first.Output = InputBinding.Key(0x1B, 1);
+        first.Mode = TriggerMode.Toggle;
+        first.Rate = 4;
+        first.Limit = 9;
+        first.UsePoints = true;
+        first.Points.Add(new MacroPoint(new ScreenPoint(1, 2)) { Times = 5, WaitMs = 60 });
+        Assert.True(_settings.CopyMacro());
+        Assert.True(_settings.CopyMacro());
+        Assert.Equal("Farm|Farm 2|Farm 3", Names);
+
+        var copy = _settings.Macro;
+        Assert.Equal(
+            (first.Trigger, first.Output, TriggerMode.Toggle, 4.0, 9L, true),
+            (copy.Trigger, copy.Output, copy.Mode, copy.Rate, copy.Limit, copy.UsePoints));
+        Assert.Equal((5, 60), (copy.Points[0].Times, copy.Points[0].WaitMs));
+        copy.Points[0].Times = 1;
+        copy.Points.Clear();
+        Assert.Equal(5, Assert.Single(first.Points).Times);
+    }
+
+    [Fact]
+    public void The_list_ends_at_its_limit()
+    {
+        while (_settings.Macros.Count < AppSettings.MaxMacros)
+        {
+            Assert.True(_settings.AddMacro());
+        }
+
+        Assert.False(_settings.AddMacro());
+        Assert.False(_settings.CopyMacro());
+        Assert.Equal(AppSettings.MaxMacros, _settings.Macros.Count);
+    }
+
+    [Theory]
+    [InlineData("  Balık  ", "Balık")]
+    [InlineData("a\r\nb", "a  b")]
+    [InlineData("123456789012345678901234567890xyz", "123456789012345678901234567890")]
+    [InlineData("12345678901234567890123456789\U0001F41F", "12345678901234567890123456789")]
+    public void Names_are_cleaned(string typed, string expected) => Assert.Equal(expected, new Macro { Name = typed }.Name);
+
+    [Fact]
+    public void The_copy_of_a_long_name_still_fits()
+    {
+        _settings.Macro.Name = new string('x', Macro.MaxNameLength);
+        _settings.CopyMacro();
+        Assert.Equal(new string('x', Macro.MaxNameLength - 2) + " 2", _settings.Macro.Name);
     }
 }
 

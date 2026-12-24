@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -49,7 +50,7 @@ public partial class MainWindow : Window
         _settings = settings;
         _settingsPath = settingsPath;
         _engine = new RepeatEngine(new WindowsInputSender(), new PreciseWaiter(), CreatePlan());
-        _router = new InputRouter(_engine, settings.Trigger, settings.Mode, input => _editingPoints || OwnWindow.IsUsing(input));
+        _router = new InputRouter(_engine, Macro.Trigger, Macro.Mode, input => _editingPoints || OwnWindow.IsUsing(input));
         _hook = new InputHook(_router.Handle);
 
         InitializeComponent();
@@ -58,12 +59,8 @@ public partial class MainWindow : Window
         _listenTimeout.Tick += (_, _) => StopListening();
 
         ApplyTheme();
-        HoldOption.IsChecked = settings.Mode == TriggerMode.Hold;
-        ToggleOption.IsChecked = settings.Mode == TriggerMode.Toggle;
-        PointerOption.IsChecked = !settings.UsePoints;
-        PointsOption.IsChecked = settings.UsePoints;
-        LimitBox.Text = settings.Limit.ToString(CultureInfo.InvariantCulture);
-        RateSlider.Value = NumberRules.SliderFromRate(settings.Rate);
+        NameBox.MaxLength = Macro.MaxNameLength;
+        ShowMacro();
         ApplyLanguage();
         ModeTrack.SizeChanged += (_, _) => MoveModeThumb(animate: false);
         PlaceTrack.SizeChanged += (_, _) => MovePlaceThumb(animate: false);
@@ -81,6 +78,8 @@ public partial class MainWindow : Window
     internal RepeatEngine Engine => _engine;
 
     internal PointOverlay? Overlay => _overlay;
+
+    private Macro Macro => _settings.Macro;
 
     internal static string CountPoints(int count, AppLanguage language) => count == 1
         ? Texts.Get("OnePoint", language)
@@ -102,6 +101,7 @@ public partial class MainWindow : Window
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
         base.OnClosing(e);
+        FinishRename(keep: true);
         NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, PointsHotKeyId);
         _overlay?.Close();
     }
@@ -126,9 +126,9 @@ public partial class MainWindow : Window
 
     private string T(string key) => Texts.Get(key, _settings.Language);
 
-    private RepeatPlan CreatePlan() => _settings.UsePoints
-        ? new RepeatPlan(_settings.Points, _settings.Limit)
-        : new RepeatPlan(_settings.Output, _settings.Rate, _settings.Limit);
+    private RepeatPlan CreatePlan() => Macro.UsePoints
+        ? new RepeatPlan(Macro.Points, Macro.Limit)
+        : new RepeatPlan(Macro.Output, Macro.Rate, Macro.Limit);
 
     private void ApplySettings()
     {
@@ -138,29 +138,183 @@ public partial class MainWindow : Window
         }
 
         _engine.Plan = CreatePlan();
-        _router.Configure(_settings.Trigger, _settings.Mode);
+        _router.Configure(Macro.Trigger, Macro.Mode);
         _settings.Save(_settingsPath);
         _shownCount = -1; // also redraws the limit next to the counter
         RefreshStatus();
     }
 
+    // Saved macros
+
+    private void OnMacroMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = CreateMacroMenu();
+        menu.PlacementTarget = MacroButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.Width = MacroButton.ActualWidth;
+        menu.IsOpen = true;
+    }
+
+    internal ContextMenu CreateMacroMenu()
+    {
+        var menu = new ContextMenu { Style = (Style)FindResource("MacroMenu") };
+        for (var i = 0; i < _settings.Macros.Count; i++)
+        {
+            var index = i;
+            var macro = _settings.Macros[i];
+            var item = AddItem(menu, macro.Name, () => ChangeMacro(() => _settings.Selected = index));
+            item.IsChecked = i == _settings.Selected;
+            item.InputGestureText = KeyboardLayout.NameOf(macro.Trigger, _settings.Language);
+        }
+
+        menu.Items.Add(new Separator { Style = (Style)FindResource("MacroMenuLine") });
+        var hasRoom = _settings.Macros.Count < AppSettings.MaxMacros;
+        AddItem(menu, T("NewMacro"), () => AddMacro(_settings.AddMacro)).IsEnabled = hasRoom;
+        AddItem(menu, T("CopyMacro"), () => AddMacro(_settings.CopyMacro)).IsEnabled = hasRoom;
+        AddItem(menu, T("RenameMacro"), StartRename);
+
+        MenuItem? remove = null;
+        var sure = false;
+        remove = AddItem(menu, T("RemoveMacro"), () =>
+        {
+            if (sure)
+            {
+                ChangeMacro(() => _settings.RemoveMacro());
+                return;
+            }
+
+            sure = true; // there is no undo, so the first click only asks
+            remove!.Header = T("RemoveMacroSure");
+            remove.StaysOpenOnClick = false;
+        });
+        remove.StaysOpenOnClick = true;
+        remove.IsEnabled = _settings.Macros.Count > 1;
+        return menu;
+    }
+
+    private MenuItem AddItem(ContextMenu menu, string text, Action action)
+    {
+        var item = new MenuItem { Header = text, Style = (Style)FindResource("MacroMenuItem") };
+        item.Click += (_, _) => action();
+        menu.Items.Add(item);
+        return item;
+    }
+
+    private void AddMacro(Func<bool> add)
+    {
+        ChangeMacro(() => add());
+        StartRename();
+    }
+
+    /// <summary>Runs a change to the list, or to which macro is in use, and shows the result.</summary>
+    private void ChangeMacro(Action change)
+    {
+        FinishRename(keep: true);
+        StopListening();
+        _overlay?.Close(); // it edits the points of the old macro
+        change();
+        ShowMacro();
+        ShowPlace();
+        ShowRate();
+        MoveModeThumb(SystemParameters.ClientAreaAnimation);
+        MovePlaceThumb(SystemParameters.ClientAreaAnimation);
+        ApplySettings();
+        _engine.Clear();
+        ReleaseExtraHook(); // the new trigger may need the other hook
+        _shownCount = -1;
+        RefreshStatus();
+    }
+
+    /// <summary>Puts the values of the macro in use into the controls.</summary>
+    private void ShowMacro()
+    {
+        _syncing = true;
+        HoldOption.IsChecked = Macro.Mode == TriggerMode.Hold;
+        ToggleOption.IsChecked = Macro.Mode == TriggerMode.Toggle;
+        PointerOption.IsChecked = !Macro.UsePoints;
+        PointsOption.IsChecked = Macro.UsePoints;
+        LimitBox.Text = Macro.Limit.ToString(CultureInfo.InvariantCulture);
+        RateSlider.Value = NumberRules.SliderFromRate(Macro.Rate);
+        _syncing = false;
+        ShowName();
+    }
+
+    private void ShowName()
+    {
+        MacroName.Text = Macro.Name;
+        AutomationProperties.SetName(MacroButton, T("SavedMacro") + ": " + Macro.Name);
+    }
+
+    private void StartRename()
+    {
+        NameBox.Text = Macro.Name;
+        NameBox.Visibility = Visibility.Visible;
+        MacroButton.Visibility = Visibility.Hidden;
+
+        // The closing menu gives the focus back to the button first.
+        Dispatcher.BeginInvoke(new Action(() => NameBox.Focus()), DispatcherPriority.Input);
+    }
+
+    internal void FinishRename(bool keep)
+    {
+        if (NameBox.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        MacroButton.Visibility = Visibility.Visible;
+        NameBox.Visibility = Visibility.Hidden;
+        if (keep && !string.IsNullOrWhiteSpace(NameBox.Text))
+        {
+            Macro.Name = NameBox.Text;
+            _settings.Save(_settingsPath);
+        }
+
+        ShowName();
+    }
+
+    private void OnNameFocused(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        OwnWindow.Editing = TextEditing.Name;
+        NameBox.SelectAll();
+    }
+
+    private void OnNameLeft(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        OwnWindow.Editing = TextEditing.None;
+        if (e.NewFocus is not (MenuBase or MenuItem)) // the box's own copy and paste menu
+        {
+            FinishRename(keep: true);
+        }
+    }
+
+    private void OnNameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Escape)
+        {
+            FinishRename(keep: e.Key == Key.Enter);
+            Keyboard.ClearFocus();
+            e.Handled = true;
+        }
+    }
+
     private void WatchTrigger() =>
-        _hookFailed = !_hook.Watch(keyboard: !_settings.Trigger.IsMouse, mouse: _settings.Trigger.IsMouse);
+        _hookFailed = !_hook.Watch(keyboard: !Macro.Trigger.IsMouse, mouse: Macro.Trigger.IsMouse);
 
     // Assigning keys
 
     private void OnAssignTrigger(object sender, RoutedEventArgs e) =>
-        Listen(TriggerCap, input => _settings.Trigger = input, ShowLegends);
+        Listen(TriggerCap, input => Macro.Trigger = input, ShowLegends);
 
     private void OnAssignOutput(object sender, RoutedEventArgs e)
     {
-        if (_settings.UsePoints)
+        if (Macro.UsePoints)
         {
             EditPoints();
         }
         else
         {
-            Listen(OutputCap, input => _settings.Output = input, ShowLegends);
+            Listen(OutputCap, input => Macro.Output = input, ShowLegends);
         }
     }
 
@@ -243,17 +397,17 @@ public partial class MainWindow : Window
 
     private void ShowLegends()
     {
-        SetLegend(TriggerCap, _settings.Trigger, "ChangeTrigger");
-        OutputLabel.Text = T(_settings.UsePoints ? "Points" : "Output");
-        OutputCap.ToolTip = T(_settings.UsePoints ? "EditPoints" : "ChangeOutput");
-        if (_settings.UsePoints)
+        SetLegend(TriggerCap, Macro.Trigger, "ChangeTrigger");
+        OutputLabel.Text = T(Macro.UsePoints ? "Points" : "Output");
+        OutputCap.ToolTip = T(Macro.UsePoints ? "EditPoints" : "ChangeOutput");
+        if (Macro.UsePoints)
         {
-            OutputCap.Legend = CountPoints(_settings.Points.Count, _settings.Language);
+            OutputCap.Legend = CountPoints(Macro.Points.Count, _settings.Language);
             AutomationProperties.SetName(OutputCap, T("EditPoints") + ": " + OutputCap.Legend);
         }
         else
         {
-            SetLegend(OutputCap, _settings.Output, "ChangeOutput");
+            SetLegend(OutputCap, Macro.Output, "ChangeOutput");
         }
     }
 
@@ -299,7 +453,7 @@ public partial class MainWindow : Window
         StopListening();
         _editingPoints = true; // the trigger must not press on top of the editor
         _router.Reset();
-        _overlay = new PointOverlay(_settings.Points, _settings.Language, OverlayArea ?? VirtualScreen.Bounds, Listen)
+        _overlay = new PointOverlay(Macro.Points, _settings.Language, OverlayArea ?? VirtualScreen.Bounds, Listen)
         {
             ShowActivated = ShowActivated,
         };
@@ -316,20 +470,20 @@ public partial class MainWindow : Window
         StopListening();
         _overlay = null;
         _editingPoints = false;
-        UsePoints(_settings.Points.Count > 0);
-        PointsOption.IsChecked = _settings.UsePoints;
-        PointerOption.IsChecked = !_settings.UsePoints;
+        UsePoints(Macro.Points.Count > 0);
+        PointsOption.IsChecked = Macro.UsePoints;
+        PointerOption.IsChecked = !Macro.UsePoints;
     }
 
     private void OnPlaceChanged(object sender, RoutedEventArgs e)
     {
-        if (!_ready || _overlay is not null)
+        if (_syncing || !_ready || _overlay is not null)
         {
             return;
         }
 
         var points = PointsOption.IsChecked == true;
-        if (points && _settings.Points.Count == 0)
+        if (points && Macro.Points.Count == 0)
         {
             MoveThumb(PlaceTrack, PlaceThumb, second: true, SystemParameters.ClientAreaAnimation);
             EditPoints(); // the choice goes back if no point is added
@@ -342,7 +496,7 @@ public partial class MainWindow : Window
     private void UsePoints(bool points)
     {
         StopListening();
-        _settings.UsePoints = points;
+        Macro.UsePoints = points;
         ShowPlace();
         MovePlaceThumb(SystemParameters.ClientAreaAnimation);
         ApplySettings();
@@ -350,14 +504,14 @@ public partial class MainWindow : Window
 
     private void ShowPlace()
     {
-        RatePanel.Visibility = _settings.UsePoints ? Visibility.Hidden : Visibility.Visible;
-        PointsText.Visibility = _settings.UsePoints ? Visibility.Visible : Visibility.Hidden;
+        RatePanel.Visibility = Macro.UsePoints ? Visibility.Hidden : Visibility.Visible;
+        PointsText.Visibility = Macro.UsePoints ? Visibility.Visible : Visibility.Hidden;
         PointsText.Text = T("PointsHint")
             + (_shortcutWorks ? Environment.NewLine + T("PointsShortcut").Replace("{0}", PointsShortcut) : "");
         ShowLegends();
     }
 
-    private void MovePlaceThumb(bool animate) => MoveThumb(PlaceTrack, PlaceThumb, _settings.UsePoints, animate);
+    private void MovePlaceThumb(bool animate) => MoveThumb(PlaceTrack, PlaceThumb, Macro.UsePoints, animate);
 
     // Rate, mode and limit
 
@@ -368,7 +522,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settings.Rate = rate;
+        Macro.Rate = rate;
         _syncing = true;
         RateSlider.Value = NumberRules.SliderFromRate(rate);
         _syncing = false;
@@ -382,7 +536,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settings.Rate = NumberRules.RateFromSlider(e.NewValue);
+        Macro.Rate = NumberRules.RateFromSlider(e.NewValue);
         ShowRate();
         ApplySettings();
     }
@@ -390,31 +544,31 @@ public partial class MainWindow : Window
     private void ShowRate()
     {
         _syncing = true;
-        RateBox.Text = NumberRules.FormatRate(_settings.Rate, Texts.Culture(_settings.Language));
+        RateBox.Text = NumberRules.FormatRate(Macro.Rate, Texts.Culture(_settings.Language));
         _syncing = false;
     }
 
     private void OnLimitTyped(object sender, TextChangedEventArgs e)
     {
-        if (_ready && NumberRules.TryParseLimit(LimitBox.Text, out var limit))
+        if (!_syncing && _ready && NumberRules.TryParseLimit(LimitBox.Text, out var limit))
         {
-            _settings.Limit = limit;
+            Macro.Limit = limit;
             ApplySettings();
         }
     }
 
     private void OnNumberFocused(object sender, KeyboardFocusChangedEventArgs e)
     {
-        OwnWindow.IsEditingText = true;
+        OwnWindow.Editing = TextEditing.Number;
         Dispatcher.BeginInvoke(new Action(((TextBox)sender).SelectAll), DispatcherPriority.Input);
     }
 
     private void OnNumberLeft(object sender, KeyboardFocusChangedEventArgs e)
     {
         // Put back the value in use. Replaces text such as "abc" or "9999".
-        OwnWindow.IsEditingText = false;
+        OwnWindow.Editing = TextEditing.None;
         ShowRate();
-        LimitBox.Text = _settings.Limit.ToString(CultureInfo.InvariantCulture);
+        LimitBox.Text = Macro.Limit.ToString(CultureInfo.InvariantCulture);
     }
 
     private void OnNumberKeyDown(object sender, KeyEventArgs e)
@@ -428,17 +582,17 @@ public partial class MainWindow : Window
 
     private void OnModeChanged(object sender, RoutedEventArgs e)
     {
-        if (!_ready)
+        if (_syncing || !_ready)
         {
             return;
         }
 
-        _settings.Mode = ToggleOption.IsChecked == true ? TriggerMode.Toggle : TriggerMode.Hold;
+        Macro.Mode = ToggleOption.IsChecked == true ? TriggerMode.Toggle : TriggerMode.Hold;
         MoveModeThumb(animate: SystemParameters.ClientAreaAnimation);
         ApplySettings();
     }
 
-    private void MoveModeThumb(bool animate) => MoveThumb(ModeTrack, ModeThumb, _settings.Mode == TriggerMode.Toggle, animate);
+    private void MoveModeThumb(bool animate) => MoveThumb(ModeTrack, ModeThumb, Macro.Mode == TriggerMode.Toggle, animate);
 
     private static void MoveThumb(FrameworkElement track, TranslateTransform thumb, bool second, bool animate)
     {
@@ -478,8 +632,8 @@ public partial class MainWindow : Window
             _shownCount = count;
             var culture = Texts.Culture(_settings.Language);
             CountText.Text = count.ToString("N0", culture);
-            CountLabel.Text = _settings.Limit > 0
-                ? "/ " + _settings.Limit.ToString("N0", culture) + " " + T("Presses")
+            CountLabel.Text = Macro.Limit > 0
+                ? "/ " + Macro.Limit.ToString("N0", culture) + " " + T("Presses")
                 : T("Presses");
         }
 
@@ -502,7 +656,7 @@ public partial class MainWindow : Window
             return T("HookFailed");
         }
 
-        var hold = _settings.Mode == TriggerMode.Hold;
+        var hold = Macro.Mode == TriggerMode.Hold;
         var text = state switch
         {
             EngineState.Running => T(hold ? "RunningHold" : "RunningToggle"),
@@ -516,12 +670,12 @@ public partial class MainWindow : Window
 
     private string PauseReason()
     {
-        if (!_settings.UsePoints)
+        if (!Macro.UsePoints)
         {
-            return _settings.Output.IsMouse ? "PausedMouse" : "PausedKey";
+            return Macro.Output.IsMouse ? "PausedMouse" : "PausedKey";
         }
 
-        return IsActive && _settings.Points.Any(p => !p.Output.IsMouse) ? "PausedKey" : "PausedPoint";
+        return IsActive && Macro.Points.Any(p => !p.Output.IsMouse) ? "PausedKey" : "PausedPoint";
     }
 
     private void OnStop(object sender, RoutedEventArgs e) => _engine.Stop();
@@ -571,6 +725,7 @@ public partial class MainWindow : Window
 
         LanguageButton.Content = _settings.Language == AppLanguage.Turkish ? "TR" : "EN";
         ShowThemeButton();
+        ShowName();
         ShowPlace();
         ShowRate();
         _shownCount = -1;

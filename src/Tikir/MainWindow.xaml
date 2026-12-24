@@ -24,7 +24,16 @@
                         Click="OnToggleLanguage" ToolTip="{DynamicResource Text.SwitchLanguage}" AutomationProperties.Name="{DynamicResource Text.SwitchLanguage}" />
             </DockPanel>
 
-            <Grid Margin="0,12,0,0">
+            <Grid Margin="0,8,0,0">
+                <Button x:Name="MacroButton" Style="{StaticResource MacroButton}" Click="OnMacroMenu" ToolTip="{DynamicResource Text.ChooseMacro}">
+                    <TextBlock x:Name="MacroName" TextTrimming="CharacterEllipsis" />
+                </Button>
+                <TextBox x:Name="NameBox" Style="{StaticResource NumberBox}" FontFamily="Segoe UI" FontSize="14" TextAlignment="Left"
+                         Visibility="Hidden" GotKeyboardFocus="OnNameFocused" LostKeyboardFocus="OnNameLeft" KeyDown="OnNameKeyDown"
+                         AutomationProperties.Name="{DynamicResource Text.MacroNameBox}" />
+            </Grid>
+
+            <Grid Margin="0,16,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition />
                     <ColumnDefinition Width="28" />

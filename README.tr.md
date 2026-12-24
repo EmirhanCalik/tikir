@@ -17,6 +17,7 @@ Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlam
 - **İstediğin çıktı:** basılacak tuş da aynı şekilde atanır. Fareyle tıklayabilir ya da Esc, Boşluk, E gibi bir tuşa basabilir. Tetikleyici ile çıktı aynı tuş bile olabilir.
 - **Basılı tut veya aç / kapat:** tetikleyici basılıyken çalışır ya da bir basışla başlar, bir basışla durur.
 - **Ekranda noktalar:** `Ctrl + F8` bas, makronun basacağı yerlere tıkla. Her noktanın tuşu, basış sayısı ve beklemesi ayrı ayarlanır.
+- **Kayıtlı makrolar:** 50 taneye kadar sakla. Her birinin adı, tuşları, hızı, çalışma şekli, sınırı ve noktaları ayrıdır. Üstteki listeden birinden diğerine geç.
 - **Saniyede 0,1 ile 500 basış**, sayaç ve isteğe bağlı sınır.
 - Türkçe ve İngilizce, koyu ve açık tema. İlk açılışta Windows ayarına uyar.
 - Tek küçük exe. Kurulum, yönetici izni ve ağ erişimi yok.
@@ -39,6 +40,12 @@ Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlam
 Makro, fare imlecini her noktaya götürür. Noktalar ekranda sabit yerlerdir: arkadaki pencere taşınırsa noktaları da taşı. *Şu kadar basınca dur* bütün noktalardaki basışların toplamını sayar.
 
 Hedef Tıkır'ın kendi penceresiyse basışlar duraklar, böylece kendi düğmelerine tıklamaz.
+
+### Kayıtlı makrolar
+
+Üstteki kutu kullanılan makroyu gösterir. Başka birini seçmek, yenisini eklemek, kopyalamak, adını değiştirmek ya da silmek için kutuya tıkla.
+
+Kaydet düğmesi yok: her değişiklik doğrudan kullanılan makroya yazılır. Yalnızca o makro tetikleyicisini dinler, bu yüzden birkaç makro aynı tuşu kullanabilir. Başka makro seçmek çalışanı durdurur.
 
 ### Bilmen gerekenler
 

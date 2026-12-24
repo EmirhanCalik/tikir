@@ -4,6 +4,14 @@ using Tikir.Core;
 
 namespace Tikir.Native;
 
+/// <summary>What someone is typing in Tıkır right now.</summary>
+public enum TextEditing
+{
+    None,
+    Number,
+    Name,
+}
+
 /// <summary>
 /// Tells whether input would hit Tıkır itself. Clicks go to the window under the pointer,
 /// keys go to the foreground window.
@@ -11,13 +19,13 @@ namespace Tikir.Native;
 public static class OwnWindow
 {
     private static readonly uint ProcessId = GetProcessId();
-    private static volatile bool _isEditingText;
+    private static volatile TextEditing _editing;
 
-    /// <summary>True while a text box in Tıkır has the keyboard. Set from the UI thread.</summary>
-    public static bool IsEditingText
+    /// <summary>The kind of text box in Tıkır that has the keyboard. Set from the UI thread.</summary>
+    public static TextEditing Editing
     {
-        get => _isEditingText;
-        set => _isEditingText = value;
+        get => _editing;
+        set => _editing = value;
     }
 
     public static bool IsTarget(MacroStep step) => step is { Position: { } place, Output.IsMouse: true }
@@ -36,10 +44,13 @@ public static class OwnWindow
 
     /// <summary>
     /// True when a trigger press is really someone using Tıkır: a click on its window,
-    /// or typing a number while that same number key is the trigger.
+    /// or typing in it while the trigger is a key that belongs to the typing.
     /// </summary>
     public static bool IsUsing(InputBinding trigger) =>
-        IsTarget(trigger) && (trigger.IsMouse || (IsEditingText && IsEditingKey(trigger.VirtualKey)));
+        IsTarget(trigger) && (trigger.IsMouse || IsTyping(trigger.VirtualKey, _editing));
+
+    internal static bool IsTyping(int virtualKey, TextEditing editing) =>
+        editing == TextEditing.Name || (editing == TextEditing.Number && IsEditingKey(virtualKey));
 
     internal static bool IsEditingKey(int virtualKey) => virtualKey
         is >= 0x30 and <= 0x39 // digits

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Text.RegularExpressions;
 using System.Xml;
 
 namespace Tikir.Core;
@@ -26,25 +27,71 @@ public sealed class AppSettings
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Tikir", "settings.json");
 
-    public InputBinding Trigger { get; set; } = InputBinding.Key(0x75, 0x40); // F6
-    public InputBinding Output { get; set; } = InputBinding.LeftClick;
-    public TriggerMode Mode { get; set; } = TriggerMode.Hold;
-    public double Rate { get; set; } = 10;
-    public long Limit { get; set; }
+    public const int MaxMacros = 50;
 
-    /// <summary>Press at <see cref="Points"/> instead of at the pointer.</summary>
-    public bool UsePoints { get; set; }
+    private readonly List<Macro> _macros = new();
+    private int _selected;
 
-    public List<MacroPoint> Points { get; private set; } = new();
+    public AppSettings() => _macros.Add(new Macro { Name = FreeName() });
+
+    /// <summary>Never empty.</summary>
+    public IReadOnlyList<Macro> Macros => _macros;
+
+    /// <summary>Index of the macro in use.</summary>
+    public int Selected
+    {
+        get => _selected;
+        set => _selected = Math.Min(_macros.Count - 1, Math.Max(0, value));
+    }
+
+    /// <summary>The macro in use.</summary>
+    public Macro Macro => _macros[_selected];
+
     public AppLanguage Language { get; set; }
     public AppTheme Theme { get; set; }
 
     /// <summary>First run: follow the Windows language and theme.</summary>
-    public static AppSettings CreateDefault(CultureInfo culture, bool systemUsesLightTheme) => new()
+    public static AppSettings CreateDefault(CultureInfo culture, bool systemUsesLightTheme)
     {
-        Language = culture.TwoLetterISOLanguageName == "tr" ? AppLanguage.Turkish : AppLanguage.English,
-        Theme = systemUsesLightTheme ? AppTheme.Light : AppTheme.Dark,
-    };
+        var settings = new AppSettings
+        {
+            Language = culture.TwoLetterISOLanguageName == "tr" ? AppLanguage.Turkish : AppLanguage.English,
+            Theme = systemUsesLightTheme ? AppTheme.Light : AppTheme.Dark,
+        };
+        settings.Macro.Name = Numbered(1, settings.Language);
+        return settings;
+    }
+
+    /// <summary>Adds a macro after the others and selects it. Returns false when the list is full.</summary>
+    public bool AddMacro() => Add(new Macro { Name = FreeName() });
+
+    /// <summary>Adds a copy of the macro in use and selects it. Returns false when the list is full.</summary>
+    public bool CopyMacro()
+    {
+        var start = Regex.Replace(Macro.Name, " [0-9]+$", ""); // "Farm 2" becomes "Farm 3", not "Farm 2 2"
+        for (var number = 2; ; number++)
+        {
+            var end = " " + number.ToString(CultureInfo.InvariantCulture);
+            var name = Macro.Cut(start, Macro.MaxNameLength - end.Length) + end;
+            if (!IsTaken(name))
+            {
+                return Add(Macro.Copy(name));
+            }
+        }
+    }
+
+    /// <summary>Removes the macro in use. The last one stays, because there is always one in use.</summary>
+    public bool RemoveMacro()
+    {
+        if (_macros.Count == 1)
+        {
+            return false;
+        }
+
+        _macros.RemoveAt(_selected);
+        Selected = _selected; // the next one, or the new last one
+        return true;
+    }
 
     /// <summary>Reads the file. A missing or damaged file, or a damaged value, falls back to the default.</summary>
     public static AppSettings Load(string path, AppSettings defaults)
@@ -65,19 +112,25 @@ public sealed class AppSettings
             return defaults;
         }
 
-        var points = ReadPoints(model.Points);
-        return new AppSettings
+        var settings = new AppSettings
         {
-            Trigger = InputBinding.TryParse(model.Trigger, out var trigger) ? trigger! : defaults.Trigger,
-            Output = InputBinding.TryParse(model.Output, out var output) ? output! : defaults.Output,
-            Mode = Parse(model.Mode, defaults.Mode),
-            Rate = NumberRules.ClampRate(model.Rate ?? defaults.Rate),
-            Limit = NumberRules.ClampLimit(model.Limit ?? defaults.Limit),
-            UsePoints = model.UsePoints == true && points.Count > 0,
-            Points = points,
             Language = Parse(model.Language, defaults.Language),
             Theme = Parse(model.Theme, defaults.Theme),
         };
+        settings._macros.Clear();
+        settings._macros.AddRange((model.Macros ?? []).Where(m => m is not null).Take(MaxMacros).Select(m => ReadMacro(m!)));
+        if (settings._macros.Count == 0)
+        {
+            settings._macros.Add(ReadMacro(model)); // a file from before saved macros
+        }
+
+        foreach (var macro in settings._macros.Where(m => m.Name.Length == 0))
+        {
+            macro.Name = settings.FreeName();
+        }
+
+        settings.Selected = model.Selected;
+        return settings;
     }
 
     /// <summary>Returns false when the file cannot be written. The app keeps working without it.</summary>
@@ -85,20 +138,8 @@ public sealed class AppSettings
     {
         var model = new FileModel
         {
-            Trigger = Trigger.Serialize(),
-            Output = Output.Serialize(),
-            Mode = Mode.ToString(),
-            Rate = Rate,
-            Limit = Limit,
-            UsePoints = UsePoints,
-            Points = Points.Select(p => new PointModel
-            {
-                X = p.Position.X,
-                Y = p.Position.Y,
-                Output = p.Output.Serialize(),
-                Times = p.Times,
-                WaitMs = p.WaitMs,
-            }).ToArray(),
+            Macros = _macros.Select(WriteMacro).ToArray(),
+            Selected = Selected,
             Language = Language.ToString(),
             Theme = Theme.ToString(),
         };
@@ -115,6 +156,66 @@ public sealed class AppSettings
             return false;
         }
     }
+
+    private static string Numbered(int number, AppLanguage language) =>
+        Texts.Get("MacroName", language).Replace("{0}", number.ToString(CultureInfo.InvariantCulture));
+
+    private bool IsTaken(string name) => _macros.Any(m => m.Name == name);
+
+    private string FreeName()
+    {
+        var number = 1;
+        while (IsTaken(Numbered(number, Language)))
+        {
+            number++;
+        }
+
+        return Numbered(number, Language);
+    }
+
+    private bool Add(Macro macro)
+    {
+        if (_macros.Count >= MaxMacros)
+        {
+            return false;
+        }
+
+        _macros.Add(macro);
+        Selected = _macros.Count - 1;
+        return true;
+    }
+
+    private static Macro ReadMacro(MacroModel model)
+    {
+        var macro = new Macro { Name = model.Name ?? "" };
+        macro.Trigger = InputBinding.TryParse(model.Trigger, out var trigger) ? trigger! : macro.Trigger;
+        macro.Output = InputBinding.TryParse(model.Output, out var output) ? output! : macro.Output;
+        macro.Mode = Parse(model.Mode, macro.Mode);
+        macro.Rate = NumberRules.ClampRate(model.Rate ?? macro.Rate);
+        macro.Limit = NumberRules.ClampLimit(model.Limit ?? macro.Limit);
+        macro.Points.AddRange(ReadPoints(model.Points));
+        macro.UsePoints = model.UsePoints == true && macro.Points.Count > 0;
+        return macro;
+    }
+
+    private static MacroModel WriteMacro(Macro macro) => new()
+    {
+        Name = macro.Name,
+        Trigger = macro.Trigger.Serialize(),
+        Output = macro.Output.Serialize(),
+        Mode = macro.Mode.ToString(),
+        Rate = macro.Rate,
+        Limit = macro.Limit,
+        UsePoints = macro.UsePoints,
+        Points = macro.Points.Select(p => new PointModel
+        {
+            X = p.Position.X,
+            Y = p.Position.Y,
+            Output = p.Output.Serialize(),
+            Times = p.Times,
+            WaitMs = p.WaitMs,
+        }).ToArray(),
+    };
 
     private static List<MacroPoint> ReadPoints(PointModel?[]? models)
     {
@@ -140,17 +241,25 @@ public sealed class AppSettings
         where T : struct => Enum.TryParse<T>(text, out var value) && Enum.IsDefined(typeof(T), value) ? value : fallback;
 
     [DataContract]
-    private sealed class FileModel
+    private sealed class FileModel : MacroModel
     {
-        [DataMember(Name = "trigger")] public string? Trigger { get; set; }
-        [DataMember(Name = "output")] public string? Output { get; set; }
-        [DataMember(Name = "mode")] public string? Mode { get; set; }
-        [DataMember(Name = "rate")] public double? Rate { get; set; }
-        [DataMember(Name = "limit")] public long? Limit { get; set; }
-        [DataMember(Name = "usePoints")] public bool? UsePoints { get; set; }
-        [DataMember(Name = "points")] public PointModel?[]? Points { get; set; }
+        [DataMember(Name = "macros")] public MacroModel?[]? Macros { get; set; }
+        [DataMember(Name = "selected")] public int Selected { get; set; }
         [DataMember(Name = "language")] public string? Language { get; set; }
         [DataMember(Name = "theme")] public string? Theme { get; set; }
+    }
+
+    [DataContract]
+    private class MacroModel
+    {
+        [DataMember(Name = "name", EmitDefaultValue = false)] public string? Name { get; set; }
+        [DataMember(Name = "trigger", EmitDefaultValue = false)] public string? Trigger { get; set; }
+        [DataMember(Name = "output", EmitDefaultValue = false)] public string? Output { get; set; }
+        [DataMember(Name = "mode", EmitDefaultValue = false)] public string? Mode { get; set; }
+        [DataMember(Name = "rate", EmitDefaultValue = false)] public double? Rate { get; set; }
+        [DataMember(Name = "limit", EmitDefaultValue = false)] public long? Limit { get; set; }
+        [DataMember(Name = "usePoints", EmitDefaultValue = false)] public bool? UsePoints { get; set; }
+        [DataMember(Name = "points", EmitDefaultValue = false)] public PointModel?[]? Points { get; set; }
     }
 
     [DataContract]

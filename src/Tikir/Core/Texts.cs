@@ -9,6 +9,15 @@ public static class Texts
     public static IReadOnlyDictionary<string, (string Turkish, string English)> All { get; } =
         new Dictionary<string, (string, string)>
         {
+            ["SavedMacro"] = ("Kayıtlı makro", "Saved macro"),
+            ["MacroName"] = ("Makro {0}", "Macro {0}"),
+            ["MacroNameBox"] = ("Makronun adı", "Name of the macro"),
+            ["ChooseMacro"] = ("Makro seç, ekle ya da düzenle", "Choose, add or manage macros"),
+            ["NewMacro"] = ("Yeni makro", "New macro"),
+            ["CopyMacro"] = ("Bunu kopyala", "Duplicate this one"),
+            ["RenameMacro"] = ("Adını değiştir", "Rename"),
+            ["RemoveMacro"] = ("Bunu sil", "Delete this one"),
+            ["RemoveMacroSure"] = ("Silmek için yeniden tıkla", "Click again to delete"),
             ["Trigger"] = ("Tetikleyici", "Trigger"),
             ["Output"] = ("Basılacak tuş", "Key to press"),
             ["ChangeTrigger"] = ("Tetikleyiciyi değiştir", "Change trigger"),

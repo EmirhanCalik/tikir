@@ -19,6 +19,7 @@ A small, open source auto clicker and key repeater for Windows. Pick a trigger, 
 - **Any output:** the same goes for the key to press. It can click the mouse, or press Esc, Space, E and so on. Trigger and output can even be the same key.
 - **Hold or toggle:** run while the trigger is down, or start and stop with one press each.
 - **Points on the screen:** press `Ctrl + F8`, click where the macro should press, and give every point its own key, count and wait.
+- **Saved macros:** keep up to 50, each with its own name, keys, speed, mode, limit and points. Switch between them from the list at the top.
 - **0.1 to 500 presses per second**, with a counter and an optional limit.
 - English and Turkish, dark and light theme. The first run follows Windows.
 - One small exe. No installer, no admin rights, no network access.
@@ -41,6 +42,12 @@ A small, open source auto clicker and key repeater for Windows. Pick a trigger, 
 The macro moves your mouse pointer to each point. Points are fixed places on the screen: if the window behind them moves, move the points too. *Stop after* counts the presses of all points together.
 
 Tıkır pauses while its own window is the target, so it cannot click its own buttons.
+
+### Saved macros
+
+The box at the top shows the macro in use. Click it to pick another one, or to add, duplicate, rename or delete one.
+
+There is no save button: every change goes straight into the macro in use. Only that macro listens to its trigger, so several macros can share the same key. Picking another macro stops the running one.
 
 ### Good to know
 
