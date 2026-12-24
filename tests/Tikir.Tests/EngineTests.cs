@@ -14,6 +14,7 @@ internal sealed class FakeSender : IInputSender
 {
     private readonly object _gate = new();
     private readonly List<(InputBinding Input, bool Down)> _events = new();
+    private readonly List<ScreenPoint?> _places = new();
 
     public volatile bool Allowed = true;
     public volatile bool Refuse;
@@ -29,29 +30,45 @@ internal sealed class FakeSender : IInputSender
         }
     }
 
+    /// <summary>Where each press went.</summary>
+    public List<ScreenPoint?> Places
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _places.ToList();
+            }
+        }
+    }
+
     public int Presses => Events.Count(e => e.Down);
     public int Releases => Events.Count(e => !e.Down);
 
-    public bool CanSend(InputBinding binding) => Allowed;
+    public bool CanSend(MacroStep target) => Allowed;
 
-    public bool Press(InputBinding binding)
+    public bool Press(MacroStep target)
     {
         if (Refuse)
         {
             return false;
         }
 
-        Add(binding, true);
+        Add(target, true);
         return true;
     }
 
-    public void Release(InputBinding binding) => Add(binding, false);
+    public void Release(MacroStep target) => Add(target, false);
 
-    private void Add(InputBinding binding, bool down)
+    private void Add(MacroStep target, bool down)
     {
         lock (_gate)
         {
-            _events.Add((binding, down));
+            _events.Add((target.Output, down));
+            if (down)
+            {
+                _places.Add(target.Position);
+            }
         }
     }
 }
@@ -191,6 +208,68 @@ public sealed class RepeatEngineTests : IDisposable
             Assert.Equal(group.Count(e => e.Down), group.Count(e => !e.Down));
         }
     }
+
+    private static readonly ScreenPoint A = new(10, 20);
+    private static readonly ScreenPoint B = new(-300, 40);
+
+    private static MacroPoint[] TwoPoints(int waitMs = 5) =>
+    [
+        new(A) { Times = 2, WaitMs = waitMs },
+        new(B) { Output = InputBinding.Key(0x1B, 1), WaitMs = waitMs },
+    ];
+
+    [Fact]
+    public void Points_are_pressed_in_order_and_then_again()
+    {
+        _engine.Plan = new RepeatPlan(TwoPoints(), limit: 5);
+        _engine.Start();
+        Until.True(() => !_engine.IsRunning, "limit");
+        Assert.Equal(new ScreenPoint?[] { A, A, B, A, A }, _sender.Places);
+        Assert.Equal(
+            "LeftButton LeftButton Key:27:1:0 LeftButton LeftButton",
+            string.Join(" ", _sender.Events.Where(e => e.Down).Select(e => e.Input)));
+        Assert.Equal(5, _sender.Releases);
+    }
+
+    [Fact]
+    public void Each_run_starts_at_the_first_point()
+    {
+        _engine.Plan = new RepeatPlan(TwoPoints(), limit: 1);
+        _engine.Start();
+        Until.True(() => !_engine.IsRunning, "first run");
+        _engine.Start();
+        Until.True(() => !_engine.IsRunning, "second run");
+        Assert.Equal(new ScreenPoint?[] { A, A }, _sender.Places);
+    }
+
+    [Fact]
+    public void Each_point_uses_its_own_wait()
+    {
+        var points = TwoPoints(waitMs: 2);
+        points[1].WaitMs = 300;
+        _engine.Plan = new RepeatPlan(points, limit: 4);
+        var clock = Stopwatch.StartNew();
+        _engine.Start();
+        Until.True(() => _engine.Count == 3, "both points");
+        Assert.True(clock.ElapsedMilliseconds < 250, "short waits took " + clock.ElapsedMilliseconds);
+        Until.True(() => !_engine.IsRunning, "limit");
+        Assert.InRange(clock.ElapsedMilliseconds, 290, 600);
+    }
+
+    [Fact]
+    public void Fewer_points_during_a_run_starts_over()
+    {
+        _engine.Plan = new RepeatPlan(TwoPoints(), limit: 0);
+        _engine.Start();
+        Until.True(() => _sender.Places.Contains(B), "second point");
+        _engine.Plan = new RepeatPlan(TwoPoints().Take(1).ToArray(), limit: 0);
+        var before = _sender.Presses;
+        Until.True(() => _sender.Presses > before + 4, "still running");
+        Assert.All(_sender.Places.Skip(before + 1), place => Assert.Equal(A, place));
+    }
+
+    [Fact]
+    public void A_plan_needs_a_point() => Assert.Throws<ArgumentException>(() => new RepeatPlan([], 0));
 
     [Fact]
     public void Dispose_releases_the_key_that_is_down()

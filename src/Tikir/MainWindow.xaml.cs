@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -17,6 +18,10 @@ namespace Tikir;
 
 public partial class MainWindow : Window
 {
+    private const string PointsShortcut = "Ctrl + F8";
+    private const int PointsHotKeyId = 1;
+    private const uint F8 = 0x77;
+
     private static readonly TimeSpan MinTapGap = TimeSpan.FromMilliseconds(170);
 
     private readonly AppSettings _settings;
@@ -28,6 +33,11 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _listenTimeout;
     private readonly bool _ready;
     private Keycap? _listening;
+    private Action<InputBinding>? _assign;
+    private Action? _listenDone;
+    private PointOverlay? _overlay;
+    private volatile bool _editingPoints; // read on the hook thread
+    private bool _shortcutWorks;
     private bool _hookFailed;
     private bool _syncing;
     private bool _wasRunning;
@@ -39,7 +49,7 @@ public partial class MainWindow : Window
         _settings = settings;
         _settingsPath = settingsPath;
         _engine = new RepeatEngine(new WindowsInputSender(), new PreciseWaiter(), CreatePlan());
-        _router = new InputRouter(_engine, settings.Trigger, settings.Mode, OwnWindow.IsUsing);
+        _router = new InputRouter(_engine, settings.Trigger, settings.Mode, input => _editingPoints || OwnWindow.IsUsing(input));
         _hook = new InputHook(_router.Handle);
 
         InitializeComponent();
@@ -50,10 +60,13 @@ public partial class MainWindow : Window
         ApplyTheme();
         HoldOption.IsChecked = settings.Mode == TriggerMode.Hold;
         ToggleOption.IsChecked = settings.Mode == TriggerMode.Toggle;
+        PointerOption.IsChecked = !settings.UsePoints;
+        PointsOption.IsChecked = settings.UsePoints;
         LimitBox.Text = settings.Limit.ToString(CultureInfo.InvariantCulture);
         RateSlider.Value = NumberRules.SliderFromRate(settings.Rate);
         ApplyLanguage();
         ModeTrack.SizeChanged += (_, _) => MoveModeThumb(animate: false);
+        PlaceTrack.SizeChanged += (_, _) => MovePlaceThumb(animate: false);
         SystemEvents.SessionSwitch += OnSessionSwitch;
         _ready = true;
         WatchTrigger();
@@ -62,14 +75,35 @@ public partial class MainWindow : Window
     /// <summary>How long a keycap waits for a key. Settable for tests.</summary>
     internal TimeSpan ListenTime { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>What the point editor covers. Null means every monitor. Settable for tests.</summary>
+    internal Int32Rect? OverlayArea { get; set; }
+
     internal RepeatEngine Engine => _engine;
+
+    internal PointOverlay? Overlay => _overlay;
+
+    internal static string CountPoints(int count, AppLanguage language) => count == 1
+        ? Texts.Get("OnePoint", language)
+        : Texts.Get("PointCount", language).Replace("{0}", count.ToString(CultureInfo.InvariantCulture));
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        var source = (HwndSource)PresentationSource.FromVisual(this);
+        source.AddHook(OnWindowMessage);
+        _shortcutWorks = NativeMethods.RegisterHotKey(
+            source.Handle, PointsHotKeyId, NativeMethods.MOD_CONTROL | NativeMethods.MOD_NOREPEAT, F8);
+        ShowPlace();
         var round = NativeMethods.DWMWCP_ROUND; // Windows 11 only. Windows 10 ignores it.
         _ = NativeMethods.DwmSetWindowAttribute(
-            new WindowInteropHelper(this).Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+            source.Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, PointsHotKeyId);
+        _overlay?.Close();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -92,7 +126,9 @@ public partial class MainWindow : Window
 
     private string T(string key) => Texts.Get(key, _settings.Language);
 
-    private RepeatPlan CreatePlan() => new(_settings.Output, _settings.Rate, _settings.Limit);
+    private RepeatPlan CreatePlan() => _settings.UsePoints
+        ? new RepeatPlan(_settings.Points, _settings.Limit)
+        : new RepeatPlan(_settings.Output, _settings.Rate, _settings.Limit);
 
     private void ApplySettings()
     {
@@ -113,14 +149,27 @@ public partial class MainWindow : Window
 
     // Assigning keys
 
-    private void OnAssignTrigger(object sender, RoutedEventArgs e) => Listen(TriggerCap);
+    private void OnAssignTrigger(object sender, RoutedEventArgs e) =>
+        Listen(TriggerCap, input => _settings.Trigger = input, ShowLegends);
 
-    private void OnAssignOutput(object sender, RoutedEventArgs e) => Listen(OutputCap);
+    private void OnAssignOutput(object sender, RoutedEventArgs e)
+    {
+        if (_settings.UsePoints)
+        {
+            EditPoints();
+        }
+        else
+        {
+            Listen(OutputCap, input => _settings.Output = input, ShowLegends);
+        }
+    }
 
-    private void Listen(Keycap cap)
+    private void Listen(Keycap cap, Action<InputBinding> assign, Action done)
     {
         StopListening();
         _listening = cap;
+        _assign = assign;
+        _listenDone = done;
         _router.BeginCapture(input => Dispatcher.BeginInvoke(new Action(() => Assign(cap, input))));
         if (!_hook.Watch(keyboard: true, mouse: true))
         {
@@ -143,14 +192,7 @@ public partial class MainWindow : Window
             return; // timed out a moment earlier
         }
 
-        if (cap == TriggerCap)
-        {
-            _settings.Trigger = input;
-        }
-        else
-        {
-            _settings.Output = input;
-        }
+        _assign!(input);
 
         // Otherwise Space or Enter as trigger would also press the focused keycap.
         Keyboard.ClearFocus();
@@ -170,7 +212,7 @@ public partial class MainWindow : Window
         _router.CancelCapture();
         _listening.StopListening();
         _listening = null;
-        ShowLegends();
+        _listenDone!();
 
         // A captured key can still be down. Keep both hooks until its release has been hidden as well.
         Dispatcher.BeginInvoke(new Action(ReleaseExtraHook), DispatcherPriority.Background);
@@ -202,7 +244,17 @@ public partial class MainWindow : Window
     private void ShowLegends()
     {
         SetLegend(TriggerCap, _settings.Trigger, "ChangeTrigger");
-        SetLegend(OutputCap, _settings.Output, "ChangeOutput");
+        OutputLabel.Text = T(_settings.UsePoints ? "Points" : "Output");
+        OutputCap.ToolTip = T(_settings.UsePoints ? "EditPoints" : "ChangeOutput");
+        if (_settings.UsePoints)
+        {
+            OutputCap.Legend = CountPoints(_settings.Points.Count, _settings.Language);
+            AutomationProperties.SetName(OutputCap, T("EditPoints") + ": " + OutputCap.Legend);
+        }
+        else
+        {
+            SetLegend(OutputCap, _settings.Output, "ChangeOutput");
+        }
     }
 
     private void SetLegend(Keycap cap, InputBinding binding, string actionText)
@@ -216,6 +268,96 @@ public partial class MainWindow : Window
         cap.Legend = KeyboardLayout.NameOf(binding, _settings.Language);
         AutomationProperties.SetName(cap, T(actionText) + ": " + cap.Legend);
     }
+
+    // Points on the screen
+
+    private IntPtr OnWindowMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == NativeMethods.WM_HOTKEY && wParam.ToInt32() == PointsHotKeyId)
+        {
+            handled = true;
+            if (_overlay is null)
+            {
+                EditPoints();
+            }
+            else
+            {
+                _overlay.Close();
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void EditPoints()
+    {
+        if (_overlay is not null)
+        {
+            return;
+        }
+
+        StopListening();
+        _editingPoints = true; // the trigger must not press on top of the editor
+        _router.Reset();
+        _overlay = new PointOverlay(_settings.Points, _settings.Language, OverlayArea ?? VirtualScreen.Bounds, Listen)
+        {
+            ShowActivated = ShowActivated,
+        };
+        _overlay.Closed += OnPointsEdited;
+        _overlay.Show();
+        if (ShowActivated)
+        {
+            _overlay.Activate();
+        }
+    }
+
+    private void OnPointsEdited(object sender, EventArgs e)
+    {
+        StopListening();
+        _overlay = null;
+        _editingPoints = false;
+        UsePoints(_settings.Points.Count > 0);
+        PointsOption.IsChecked = _settings.UsePoints;
+        PointerOption.IsChecked = !_settings.UsePoints;
+    }
+
+    private void OnPlaceChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || _overlay is not null)
+        {
+            return;
+        }
+
+        var points = PointsOption.IsChecked == true;
+        if (points && _settings.Points.Count == 0)
+        {
+            MoveThumb(PlaceTrack, PlaceThumb, second: true, SystemParameters.ClientAreaAnimation);
+            EditPoints(); // the choice goes back if no point is added
+            return;
+        }
+
+        UsePoints(points);
+    }
+
+    private void UsePoints(bool points)
+    {
+        StopListening();
+        _settings.UsePoints = points;
+        ShowPlace();
+        MovePlaceThumb(SystemParameters.ClientAreaAnimation);
+        ApplySettings();
+    }
+
+    private void ShowPlace()
+    {
+        RatePanel.Visibility = _settings.UsePoints ? Visibility.Hidden : Visibility.Visible;
+        PointsText.Visibility = _settings.UsePoints ? Visibility.Visible : Visibility.Hidden;
+        PointsText.Text = T("PointsHint")
+            + (_shortcutWorks ? Environment.NewLine + T("PointsShortcut").Replace("{0}", PointsShortcut) : "");
+        ShowLegends();
+    }
+
+    private void MovePlaceThumb(bool animate) => MoveThumb(PlaceTrack, PlaceThumb, _settings.UsePoints, animate);
 
     // Rate, mode and limit
 
@@ -296,10 +438,12 @@ public partial class MainWindow : Window
         ApplySettings();
     }
 
-    private void MoveModeThumb(bool animate)
+    private void MoveModeThumb(bool animate) => MoveThumb(ModeTrack, ModeThumb, _settings.Mode == TriggerMode.Toggle, animate);
+
+    private static void MoveThumb(FrameworkElement track, TranslateTransform thumb, bool second, bool animate)
     {
-        var target = _settings.Mode == TriggerMode.Toggle ? ModeTrack.ActualWidth / 2 : 0;
-        ModeThumb.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(animate ? 160 : 0))
+        var target = second ? track.ActualWidth / 2 : 0;
+        thumb.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(animate ? 160 : 0))
         {
             EasingFunction = new QuadraticEase(),
         });
@@ -362,12 +506,22 @@ public partial class MainWindow : Window
         var text = state switch
         {
             EngineState.Running => T(hold ? "RunningHold" : "RunningToggle"),
-            EngineState.Paused => T(_settings.Output.IsMouse ? "PausedMouse" : "PausedKey"),
+            EngineState.Paused => T(PauseReason()),
             EngineState.LimitReached => T("LimitReached"),
             EngineState.Blocked => T("Blocked"),
             _ => T(hold ? "ReadyHold" : "ReadyToggle"),
         };
         return text.Replace("{0}", TriggerCap.Legend);
+    }
+
+    private string PauseReason()
+    {
+        if (!_settings.UsePoints)
+        {
+            return _settings.Output.IsMouse ? "PausedMouse" : "PausedKey";
+        }
+
+        return IsActive && _settings.Points.Any(p => !p.Output.IsMouse) ? "PausedKey" : "PausedPoint";
     }
 
     private void OnStop(object sender, RoutedEventArgs e) => _engine.Stop();
@@ -417,7 +571,7 @@ public partial class MainWindow : Window
 
         LanguageButton.Content = _settings.Language == AppLanguage.Turkish ? "TR" : "EN";
         ShowThemeButton();
-        ShowLegends();
+        ShowPlace();
         ShowRate();
         _shownCount = -1;
         RefreshStatus();

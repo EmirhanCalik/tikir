@@ -15,7 +15,22 @@ internal static class NativeMethods
     internal const uint KEYEVENTF_KEYUP = 0x2;
     internal const uint KEYEVENTF_SCANCODE = 0x8;
 
+    internal const uint MOUSEEVENTF_MOVE = 0x1;
+    internal const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+    internal const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
+
     internal const int SM_SWAPBUTTON = 23;
+    internal const int SM_XVIRTUALSCREEN = 76;
+    internal const int SM_YVIRTUALSCREEN = 77;
+    internal const int SM_CXVIRTUALSCREEN = 78;
+    internal const int SM_CYVIRTUALSCREEN = 79;
+    internal const uint MONITOR_DEFAULTTONEAREST = 2;
+    internal const uint SWP_NOZORDER = 0x4;
+    internal const uint SWP_NOACTIVATE = 0x10;
+
+    internal const int WM_HOTKEY = 0x312;
+    internal const uint MOD_CONTROL = 0x2;
+    internal const uint MOD_NOREPEAT = 0x4000;
     internal const uint MAPVK_VK_TO_VSC = 0;
     internal const uint MAPVK_VK_TO_CHAR = 2;
 
@@ -33,6 +48,24 @@ internal static class NativeMethods
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MONITORINFO
+    {
+        public int Size;
+        public RECT Monitor;
+        public RECT Work;
+        public uint Flags;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -115,6 +148,25 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint virtualKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool UnregisterHotKey(IntPtr window, int id);
 
     [DllImport("user32.dll")]
     internal static extern IntPtr GetForegroundWindow();

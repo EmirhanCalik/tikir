@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/EmirhanCalik/tikir/actions/workflows/ci.yml/badge.svg)](https://github.com/EmirhanCalik/tikir/actions/workflows/ci.yml)
 
-Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlama aracı. Tetikleyiciyi seç, basılacak tuşu seç, hızı ayarla.
+Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlama aracı. Tetikleyiciyi seç, basılacak tuşu seç, hızı ayarla. Ya da ekranda yerleri işaretle, sırayla hepsine bassın.
 
 [English](README.md) · [İndir](https://github.com/EmirhanCalik/tikir/releases/latest)
 
@@ -16,6 +16,7 @@ Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlam
 - **İstediğin tetikleyici:** soldaki tuşa tıkla, sonra klavyeden bir tuşa ya da bir fare düğmesine (sol, sağ, orta, yan) bas.
 - **İstediğin çıktı:** basılacak tuş da aynı şekilde atanır. Fareyle tıklayabilir ya da Esc, Boşluk, E gibi bir tuşa basabilir. Tetikleyici ile çıktı aynı tuş bile olabilir.
 - **Basılı tut veya aç / kapat:** tetikleyici basılıyken çalışır ya da bir basışla başlar, bir basışla durur.
+- **Ekranda noktalar:** `Ctrl + F8` bas, makronun basacağı yerlere tıkla. Her noktanın tuşu, basış sayısı ve beklemesi ayrı ayarlanır.
 - **Saniyede 0,1 ile 500 basış**, sayaç ve isteğe bağlı sınır.
 - Türkçe ve İngilizce, koyu ve açık tema. İlk açılışta Windows ayarına uyar.
 - Tek küçük exe. Kurulum, yönetici izni ve ağ erişimi yok.
@@ -26,6 +27,17 @@ Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlam
 2. Bir tuşa tıkla ve istediğin tuşa bas. 5 saniye içinde basmazsan eski tuş kalır.
 3. Hızı ve çalışma şeklini ayarla, sonra tetikleyiciyi istediğin pencerede kullan.
 
+### Ekranda noktalar
+
+<img src="docs/points-tr.png" width="720" alt="Bir programın üstünde nokta düzenleyici: çizgiyle bağlı üç numaralı nokta ve 3. noktanın ayarları">
+
+1. Herhangi bir pencerede `Ctrl + F8` bas ya da Tıkır'da **Noktalar** seç. Ekran kararır, düzenleyici bütün monitörlerde en üstte açılır.
+2. Nokta eklemek için boş bir yere tıkla. Taşımak için sürükle ya da tek piksel için ok tuşlarını kullan (Shift ile 10). Delete noktayı siler.
+3. Orada neye basılacağını, kaç kez basılacağını ve her basıştan sonra ne kadar bekleneceğini ayarla.
+4. Yeniden `Ctrl + F8`, Esc ya da **Bitti**. Tetikleyici artık noktalara sırayla basar, sonuncudan sonra başa döner.
+
+Makro, fare imlecini her noktaya götürür. Noktalar ekranda sabit yerlerdir: arkadaki pencere taşınırsa noktaları da taşı. *Şu kadar basınca dur* bütün noktalardaki basışların toplamını sayar.
+
 Hedef Tıkır'ın kendi penceresiyse basışlar duraklar, böylece kendi düğmelerine tıklamaz.
 
 ### Bilmen gerekenler
@@ -34,6 +46,7 @@ Hedef Tıkır'ın kendi penceresiyse basışlar duraklar, böylece kendi düğme
 - **Antivirüs:** otomatik tıklayıcılar girişi izler ve gönderir, bazı antivirüsler bu davranışı işaretler. Seninki işaretlerse kodu okuyup exe'yi kendin derleyebilirsin.
 - **Yönetici olarak çalışan programlar** normal programlardan gelen girişi yok sayar. Onlar için Tıkır'ı da yönetici olarak çalıştır.
 - **Oyunlar:** birçok çevrimiçi oyun makroyu yasaklar ve hesabını kapatabilir. Tıkır hile korumasından gizlenmez.
+- **Tam ekranı tek başına kullanan oyunlar** nokta düzenleyiciyi gizleyebilir. Oyunu kenarlıksız ya da pencereli moda al.
 - Kaç basışın işleneceğine hedef program karar verir. Girişi saniyede 60 kez okuyan bir oyun 500 basışı saymaz.
 
 ### İndirdiğin dosyayı doğrula
@@ -48,7 +61,7 @@ Dosya özeti her sürümdeki `SHA256SUMS.txt` içindedir.
 
 ## Gizlilik
 
-Tıkır, tetikleyiciyi başka pencerelerde de fark etmek için Windows giriş kancası kullanır. Her olayı tetikleyiciyle karşılaştırır ve bırakır: hiçbir şey saklanmaz, gönderilmez. Tetikleyici fare düğmesiyse klavye yalnızca tuş atarken dinlenir, tersi de geçerli. Kod [`InputHook.cs`](src/Tikir/Native/InputHook.cs) dosyasında. Ayarlar `%AppData%\Tikir\settings.json` içinde.
+Tıkır, tetikleyiciyi başka pencerelerde de fark etmek için Windows giriş kancası kullanır. Her olayı tetikleyiciyle karşılaştırır ve bırakır: hiçbir şey saklanmaz, gönderilmez. Tetikleyici fare düğmesiyse klavye yalnızca tuş atarken dinlenir, tersi de geçerli. Kod [`InputHook.cs`](src/Tikir/Native/InputHook.cs) dosyasında. `Ctrl + F8` sıradan bir Windows kısayoludur, kanca gerektirmez. Ayarlar `%AppData%\Tikir\settings.json` içinde.
 
 ## Derleme
 
@@ -59,7 +72,7 @@ dotnet build Tikir.sln -c Release
 dotnet test Tikir.sln -c Release
 ```
 
-Exe `src/Tikir/bin/Release/net48` klasörüne yazılır. Masaüstü testleri pencere açar ve gerçek F22-F24 basışları gönderir. Onları atlamak için: `--filter "Category!=Desktop"`.
+Exe `src/Tikir/bin/Release/net48` klasörüne yazılır. Masaüstü testleri pencere açar ve gerçek F22-F24 basışları gönderir. Bir test fareyi ele geçirir ve yalnızca `CI=true` ile çalışır. Hepsini atlamak için: `--filter "Category!=Desktop"`.
 
 C#, WPF, .NET Framework 4.8. `Core` mantığı içerir ve Windows çağrısı yapmaz; kancalar, giriş ve zamanlama `Native` içindedir.
 

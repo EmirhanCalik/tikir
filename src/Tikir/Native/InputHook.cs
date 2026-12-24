@@ -49,8 +49,8 @@ public sealed class InputHook : IDisposable
         _dispatcher = dispatcher!;
     }
 
-    /// <summary>Installs or removes hooks. Returns false when Windows refuses one.</summary>
-    public bool Watch(bool keyboard, bool mouse) => _dispatcher.Invoke(() =>
+    /// <summary>Installs or removes hooks. Returns false when Windows refuses one, or after Dispose.</summary>
+    public bool Watch(bool keyboard, bool mouse) => !_dispatcher.HasShutdownStarted && _dispatcher.Invoke(() =>
         Set(ref _keyboardHook, keyboard, NativeMethods.WH_KEYBOARD_LL, _keyboardProc)
         & Set(ref _mouseHook, mouse, NativeMethods.WH_MOUSE_LL, _mouseProc));
 

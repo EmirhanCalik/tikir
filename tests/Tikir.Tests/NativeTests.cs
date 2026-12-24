@@ -44,6 +44,28 @@ public class SendInputTests
         Assert.Equal((uint)flags | 0x2, release.Flags);
     }
 
+    [Theory]
+    [InlineData(0, 1920)]
+    [InlineData(-1920, 4480)]
+    [InlineData(-300, 3286)]
+    [InlineData(0, 7680)]
+    public void Every_pixel_survives_the_trip_through_absolute_coordinates(int start, int size)
+    {
+        for (var pixel = start; pixel < start + size; pixel++)
+        {
+            var absolute = WindowsInputSender.ToAbsolute(pixel, start, size);
+            Assert.InRange(absolute, 0, 65535);
+            Assert.Equal(pixel, start + (int)((long)absolute * size / 65536)); // what Windows does with it
+        }
+    }
+
+    [Fact]
+    public void Places_outside_the_screen_end_at_its_edge()
+    {
+        Assert.Equal(0, WindowsInputSender.ToAbsolute(-50, 0, 1920));
+        Assert.Equal(65535, WindowsInputSender.ToAbsolute(5000, 0, 1920));
+    }
+
     [Fact]
     public void Only_number_editing_keys_count_as_typing()
     {
@@ -89,6 +111,15 @@ public sealed class DesktopTests : IDisposable
         var input = WindowsInputSender.Build(key, down, false);
         input.Data.Keyboard.ExtraInfo = UIntPtr.Zero;
         Assert.Equal(1u, NativeMethods.SendInput(1, [input], System.Runtime.InteropServices.Marshal.SizeOf(input)));
+    }
+
+    [Fact]
+    public void Watching_after_dispose_does_nothing()
+    {
+        // The window can close while a request to change the hooks is still queued.
+        var hook = new InputHook((_, _) => false);
+        hook.Dispose();
+        Assert.False(hook.Watch(keyboard: true, mouse: true));
     }
 
     [Fact]

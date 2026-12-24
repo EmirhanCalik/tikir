@@ -113,6 +113,24 @@ public class NumberRulesTests
     public void Slider_stays_in_range_for_rates_below_one() => Assert.Equal(0, NumberRules.SliderFromRate(0.1));
 }
 
+public class WholeNumberTests
+{
+    [Theory]
+    [InlineData("5", true, 5)]
+    [InlineData(" 12 ", true, 12)]
+    [InlineData("0", true, 1)]
+    [InlineData("99999999999999999999", true, 50)]
+    [InlineData("", false, 1)]
+    [InlineData(null, false, 1)]
+    [InlineData("-3", false, 1)]
+    [InlineData("2.5", false, 1)]
+    public void Parses_and_clamps(string? text, bool valid, int expected)
+    {
+        Assert.Equal(valid, NumberRules.TryParseWhole(text, 1, 50, out var number));
+        Assert.Equal(expected, number);
+    }
+}
+
 public sealed class AppSettingsTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "tikir-" + Guid.NewGuid().ToString("N"));
@@ -150,6 +168,49 @@ public sealed class AppSettingsTests : IDisposable
         Assert.Equal(saved.Limit, loaded.Limit);
         Assert.Equal(saved.Language, loaded.Language);
         Assert.Equal(saved.Theme, loaded.Theme);
+    }
+
+    [Fact]
+    public void Saved_points_load_again()
+    {
+        var saved = new AppSettings { UsePoints = true };
+        saved.Points.Add(new MacroPoint(new ScreenPoint(-1200, 45)) { Output = InputBinding.Key(0x1B, 1), Times = 3, WaitMs = 750 });
+        saved.Points.Add(new MacroPoint(new ScreenPoint(8, 9)));
+        Assert.True(saved.Save(FilePath));
+
+        var loaded = AppSettings.Load(FilePath, new AppSettings());
+        Assert.True(loaded.UsePoints);
+        Assert.Equal(2, loaded.Points.Count);
+        var first = loaded.Points[0];
+        Assert.Equal(
+            (new ScreenPoint(-1200, 45), "Key:27:1:0", 3, 750), (first.Position, first.Output.Serialize(), first.Times, first.WaitMs));
+        Assert.Equal((new ScreenPoint(8, 9), 1, 100), (loaded.Points[1].Position, loaded.Points[1].Times, loaded.Points[1].WaitMs));
+    }
+
+    [Fact]
+    public void Settings_from_version_1_0_have_no_points()
+    {
+        Write("{\"rate\":25,\"output\":\"LeftButton\"}");
+        var loaded = AppSettings.Load(FilePath, new AppSettings());
+        Assert.Equal(25, loaded.Rate);
+        Assert.False(loaded.UsePoints);
+        Assert.Empty(loaded.Points);
+    }
+
+    [Fact]
+    public void Damaged_points_are_dropped_and_numbers_are_clamped()
+    {
+        Write("{\"usePoints\":true,\"points\":[null,{\"x\":1,\"y\":2,\"output\":\"??\"},"
+            + "{\"x\":3,\"y\":4,\"output\":\"LeftButton\",\"times\":-5,\"waitMs\":0}]}");
+        var point = Assert.Single(AppSettings.Load(FilePath, new AppSettings()).Points);
+        Assert.Equal((new ScreenPoint(3, 4), 1, NumberRules.MinWaitMs), (point.Position, point.Times, point.WaitMs));
+    }
+
+    [Fact]
+    public void Points_mode_without_a_usable_point_is_off()
+    {
+        Write("{\"usePoints\":true,\"points\":[]}");
+        Assert.False(AppSettings.Load(FilePath, new AppSettings()).UsePoints);
     }
 
     [Theory]

@@ -9,6 +9,9 @@ public static class NumberRules
     public const double MinRate = 0.1;
     public const double MaxRate = 500;
     public const long MaxLimit = 999_999_999;
+    public const int MaxTimes = 9_999;
+    public const int MinWaitMs = 2; // the same as the highest rate
+    public const int MaxWaitMs = 3_600_000;
 
     public static double ClampRate(double rate) =>
         double.IsNaN(rate) ? 10 : Math.Min(MaxRate, Math.Max(MinRate, Math.Round(rate, 1)));
@@ -48,6 +51,19 @@ public static class NumberRules
         limit = long.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
             ? ClampLimit(value)
             : MaxLimit;
+        return true;
+    }
+
+    /// <summary>A whole number, clamped to the range. Empty text and anything but digits is refused.</summary>
+    public static bool TryParseWhole(string? text, int min, int max, out int number)
+    {
+        number = min;
+        if (string.IsNullOrWhiteSpace(text) || !TryParseLimit(text, out var value))
+        {
+            return false;
+        }
+
+        number = (int)Math.Min(max, Math.Max(min, value));
         return true;
     }
 

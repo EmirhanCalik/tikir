@@ -7,12 +7,12 @@ namespace Tikir.Core;
 public interface IInputSender
 {
     /// <summary>False while input would land on Tıkır's own window.</summary>
-    bool CanSend(InputBinding binding);
+    bool CanSend(MacroStep target);
 
     /// <summary>Returns false when Windows refuses the input, for example on the lock screen.</summary>
-    bool Press(InputBinding binding);
+    bool Press(MacroStep target);
 
-    void Release(InputBinding binding);
+    void Release(MacroStep target);
 }
 
 /// <summary>Interruptible wait. Returns early when <paramref name="wake"/> is signalled.</summary>
@@ -32,32 +32,7 @@ public enum EngineState
     Blocked,
 }
 
-/// <summary>What to repeat. Immutable, so the worker can read it at any time without a lock.</summary>
-public sealed class RepeatPlan
-{
-    public RepeatPlan(InputBinding output, double rate, long limit)
-    {
-        Output = output;
-        Rate = NumberRules.ClampRate(rate);
-        Limit = NumberRules.ClampLimit(limit);
-    }
-
-    public InputBinding Output { get; }
-    public double Rate { get; }
-
-    /// <summary>Stop after this many presses. 0 means no limit.</summary>
-    public long Limit { get; }
-
-    public TimeSpan Interval => TimeSpan.FromTicks((long)(TimeSpan.TicksPerSecond / Rate));
-
-    /// <summary>
-    /// How long each press is held. Games read input once per frame, so an instant
-    /// down/up pair can be missed.
-    /// </summary>
-    public TimeSpan HoldTime => TimeSpan.FromTicks(Math.Min(Interval.Ticks / 2, 25 * TimeSpan.TicksPerMillisecond));
-}
-
-/// <summary>Repeats one key or button on a background thread, at a steady average rate.</summary>
+/// <summary>Runs a plan on a background thread, at a steady average rate.</summary>
 public sealed class RepeatEngine : IDisposable
 {
     private static readonly TimeSpan PausePoll = TimeSpan.FromMilliseconds(30);
@@ -201,11 +176,18 @@ public sealed class RepeatEngine : IDisposable
     {
         var clock = Stopwatch.StartNew();
         var next = TimeSpan.Zero;
+        int index = 0, pressed = 0;
 
         while (IsCurrent(run))
         {
             var plan = _plan;
-            if (!_sender.CanSend(plan.Output))
+            if (index >= plan.Steps.Count)
+            {
+                index = 0; // the end, or a point was removed during the run
+            }
+
+            var step = plan.Steps[index];
+            if (!_sender.CanSend(step))
             {
                 SetState(run, EngineState.Paused);
                 WaitUntil(clock, clock.Elapsed + PausePoll, run);
@@ -214,7 +196,7 @@ public sealed class RepeatEngine : IDisposable
             }
 
             SetState(run, EngineState.Running);
-            if (!_sender.Press(plan.Output))
+            if (!_sender.Press(step))
             {
                 Finish(run, EngineState.Blocked);
                 return;
@@ -222,11 +204,11 @@ public sealed class RepeatEngine : IDisposable
 
             try
             {
-                WaitUntil(clock, clock.Elapsed + plan.HoldTime, run);
+                WaitUntil(clock, clock.Elapsed + step.HoldTime, run);
             }
             finally
             {
-                _sender.Release(plan.Output);
+                _sender.Release(step);
             }
 
             if (!CountPress(run, plan.Limit))
@@ -234,11 +216,17 @@ public sealed class RepeatEngine : IDisposable
                 return;
             }
 
+            if (++pressed >= step.Times)
+            {
+                pressed = 0;
+                index++;
+            }
+
             // Schedule from the planned time, not from now, so small delays do not add up.
             // After a long stall, continue from now instead of sending a burst.
-            next += plan.Interval;
+            next += step.Interval;
             var now = clock.Elapsed;
-            if (next < now - plan.Interval)
+            if (next < now - step.Interval)
             {
                 next = now;
             }

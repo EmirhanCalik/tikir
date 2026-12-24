@@ -20,6 +20,10 @@ public static class OwnWindow
         set => _isEditingText = value;
     }
 
+    public static bool IsTarget(MacroStep step) => step is { Position: { } place, Output.IsMouse: true }
+        ? IsOwn(NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = place.X, Y = place.Y }))
+        : IsTarget(step.Output);
+
     public static bool IsTarget(InputBinding binding)
     {
         if (!binding.IsMouse)

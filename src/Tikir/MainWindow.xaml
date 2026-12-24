@@ -35,12 +35,12 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <TextBlock Text="{DynamicResource Text.Trigger}" Style="{StaticResource RowLabel}" Margin="1,0,0,7" />
-                <TextBlock Grid.Column="2" Text="{DynamicResource Text.Output}" Style="{StaticResource RowLabel}" Margin="1,0,0,7" />
+                <TextBlock x:Name="OutputLabel" Grid.Column="2" Style="{StaticResource RowLabel}" Margin="1,0,0,7" />
                 <local:Keycap x:Name="TriggerCap" Grid.Row="1" Click="OnAssignTrigger" ToolTip="{DynamicResource Text.ChangeTrigger}" />
                 <Path Grid.Row="1" Grid.Column="1" Data="M0,0 L6,6 L0,12" Stroke="{DynamicResource Muted}" StrokeThickness="2"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,6" />
-                <local:Keycap x:Name="OutputCap" Grid.Row="1" Grid.Column="2" Click="OnAssignOutput" ToolTip="{DynamicResource Text.ChangeOutput}" />
+                <local:Keycap x:Name="OutputCap" Grid.Row="1" Grid.Column="2" Click="OnAssignOutput" />
             </Grid>
 
             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -52,14 +52,46 @@
                        AutomationProperties.LiveSetting="Polite" />
 
             <Grid Margin="0,18,0,0">
-                <TextBlock Text="{DynamicResource Text.Rate}" Style="{StaticResource RowLabel}" />
-                <TextBox x:Name="RateBox" Style="{StaticResource NumberBox}" Width="88" HorizontalAlignment="Right" MaxLength="5"
-                         TextChanged="OnRateTyped" LostKeyboardFocus="OnNumberLeft" GotKeyboardFocus="OnNumberFocused" KeyDown="OnNumberKeyDown"
-                         AutomationProperties.Name="{DynamicResource Text.Rate}" />
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{DynamicResource Text.Where}" Style="{StaticResource RowLabel}" />
+                <Border Grid.Column="1" Width="190" Height="36" CornerRadius="8" Padding="2" Background="{DynamicResource Well}"
+                        BorderBrush="{DynamicResource WellEdge}" BorderThickness="1">
+                    <Grid x:Name="PlaceTrack">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="6" Background="{DynamicResource KeyTop}" BorderBrush="{DynamicResource Edge}" BorderThickness="1">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="PlaceThumb" />
+                            </Border.RenderTransform>
+                        </Border>
+                        <RadioButton x:Name="PointerOption" Style="{StaticResource Segment}" GroupName="Place"
+                                     Content="{DynamicResource Text.AtPointer}" Checked="OnPlaceChanged" />
+                        <RadioButton x:Name="PointsOption" Grid.Column="1" Style="{StaticResource Segment}" GroupName="Place"
+                                     Content="{DynamicResource Text.AtPoints}" Checked="OnPlaceChanged" />
+                    </Grid>
+                </Border>
             </Grid>
-            <Slider x:Name="RateSlider" Style="{StaticResource RateSlider}" Margin="0,6,0,0" Minimum="0" Maximum="1"
-                    SmallChange="0.02" LargeChange="0.1" IsMoveToPointEnabled="True" ValueChanged="OnRateSlid"
-                    AutomationProperties.Name="{DynamicResource Text.Rate}" />
+
+            <Grid Margin="0,14,0,0">
+                <StackPanel x:Name="RatePanel">
+                    <Grid>
+                        <TextBlock Text="{DynamicResource Text.Rate}" Style="{StaticResource RowLabel}" />
+                        <TextBox x:Name="RateBox" Style="{StaticResource NumberBox}" Width="88" HorizontalAlignment="Right" MaxLength="5"
+                                 TextChanged="OnRateTyped" LostKeyboardFocus="OnNumberLeft" GotKeyboardFocus="OnNumberFocused" KeyDown="OnNumberKeyDown"
+                                 AutomationProperties.Name="{DynamicResource Text.Rate}" />
+                    </Grid>
+                    <Slider x:Name="RateSlider" Style="{StaticResource RateSlider}" Margin="0,6,0,0" Minimum="0" Maximum="1"
+                            SmallChange="0.02" LargeChange="0.1" IsMoveToPointEnabled="True" ValueChanged="OnRateSlid"
+                            AutomationProperties.Name="{DynamicResource Text.Rate}" />
+                </StackPanel>
+                <TextBlock x:Name="PointsText" Style="{StaticResource Hint}" FontSize="13" LineHeight="20" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Visibility="Hidden" />
+            </Grid>
 
             <Grid Margin="0,14,0,0">
                 <Grid.ColumnDefinitions>

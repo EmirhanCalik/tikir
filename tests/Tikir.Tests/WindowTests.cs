@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -55,6 +56,19 @@ public sealed class WpfFixture : IDisposable
     }
 }
 
+/// <summary>For tests that take over the mouse. They run on the CI machine, not while someone is working.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class RealMouseFactAttribute : FactAttribute
+{
+    public RealMouseFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("CI") != "true")
+        {
+            Skip = "Moves the mouse. Set CI=true to run it.";
+        }
+    }
+}
+
 [Trait("Category", "Desktop")]
 [Collection("Desktop")]
 public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
@@ -74,7 +88,12 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
                 Output = InputBinding.Key(0x87),
                 Language = AppLanguage.Turkish,
             };
-            var window = new MainWindow(settings, _file) { ShowActivated = false, ShowInTaskbar = false };
+            var window = new MainWindow(settings, _file) 
+            {
+                ShowActivated = false,
+                ShowInTaskbar = false,
+                OverlayArea = Area,
+            };
             window.Show();
             return window;
         });
@@ -85,6 +104,13 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         _wpf.Run(_window.Close);
         File.Delete(_file);
     }
+
+    // Left of every monitor, so the editor does not cover the screen of whoever runs the tests.
+    private static readonly Int32Rect Area = new(-20000, -20000, 1280, 720);
+
+    private PointOverlay Overlay => _window.Overlay!;
+
+    private static ScreenPoint At(int x, int y) => new(Area.X + x, Area.Y + y);
 
     private AppSettings Saved() => AppSettings.Load(_file, new AppSettings());
 
@@ -157,9 +183,9 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         _wpf.Run(() =>
         {
             _window.RateBox.Text = "2,5";
-            Assert.Equal(2.5, _window.Engine.Plan.Rate);
+            Assert.Equal(TimeSpan.FromSeconds(0.4), Assert.Single(_window.Engine.Plan.Steps).Interval);
             _window.RateBox.Text = "abc";
-            Assert.Equal(2.5, _window.Engine.Plan.Rate);
+            Assert.Equal(TimeSpan.FromSeconds(0.4), Assert.Single(_window.Engine.Plan.Steps).Interval);
             _window.LimitBox.Text = "30";
             Assert.Equal(30, _window.Engine.Plan.Limit);
             Assert.Equal("/ 30 basış", _window.CountLabel.Text);
@@ -173,9 +199,207 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         {
             _window.RateSlider.Value = 1;
             Assert.Equal("500", _window.RateBox.Text);
-            Assert.Equal(500, _window.Engine.Plan.Rate);
+            Assert.Equal(TimeSpan.FromMilliseconds(2), Assert.Single(_window.Engine.Plan.Steps).Interval);
         });
     }
+
+    [Fact]
+    public void Placed_points_become_the_plan_and_are_saved()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true; // no points yet, so the editor opens
+            Overlay.AddPoint(At(100, 200));
+            Overlay.TimesBox.Text = "3";
+            Overlay.WaitBox.Text = "250";
+            Overlay.WaitBox.Text = "abc"; // ignored
+            Overlay.AddPoint(At(400, 300)); // starts with the settings of the last one
+            Overlay.TimesBox.Text = "1";
+            Assert.Equal("2 nokta", Overlay.CountText.Text);
+            Assert.Equal("Nokta 2", Overlay.PointTitle.Text);
+            Click(Overlay.DoneButton);
+
+            Assert.Null(_window.Overlay);
+            Assert.Equal("2 nokta", _window.OutputCap.Legend);
+            Assert.Equal(Visibility.Hidden, _window.RatePanel.Visibility);
+            var steps = _window.Engine.Plan.Steps;
+            Assert.Equal(2, steps.Count);
+            Assert.Equal((At(100, 200), 3, 250.0), (steps[0].Position, steps[0].Times, steps[0].Interval.TotalMilliseconds));
+            Assert.Equal((At(400, 300), 1, 250.0), (steps[1].Position, steps[1].Times, steps[1].Interval.TotalMilliseconds));
+
+            _window.PointerOption.IsChecked = true;
+            Assert.Null(Assert.Single(_window.Engine.Plan.Steps).Position);
+            _window.PointsOption.IsChecked = true; // the points are still there
+            Assert.Equal(2, _window.Engine.Plan.Steps.Count);
+        });
+        Assert.True(Saved().UsePoints);
+        Assert.Equal(2, Saved().Points.Count);
+    }
+
+    [Fact]
+    public void Closing_the_editor_without_points_goes_back_to_the_pointer()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(5, 5));
+            Click(Overlay.ClearButton);
+            Overlay.Close();
+            Assert.True(_window.PointerOption.IsChecked);
+            Assert.Equal("F24", _window.OutputCap.Legend);
+        });
+        Assert.False(Saved().UsePoints);
+    }
+
+    [Fact]
+    public void Markers_sit_on_their_pixel_and_can_be_moved_and_removed()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(100, 200));
+            Overlay.AddPoint(At(640, 360));
+            Overlay.AddPoint(At(5000, 5000)); // outside: moved to the last pixel
+            Overlay.UpdateLayout();
+            Assert.Equal(At(640, 360), PixelUnder(Overlay.AllMarkers[1]));
+
+            Overlay.Select(1);
+            Overlay.MoveSelected(-10, 1);
+            Overlay.UpdateLayout();
+            Assert.Equal(At(630, 361), PixelUnder(Overlay.AllMarkers[1]));
+
+            Overlay.Select(0);
+            Click(Overlay.RemoveButton);
+            Assert.Equal(2, Overlay.AllMarkers.Count);
+            Assert.Equal(1, Overlay.AllMarkers[0].Number);
+            Overlay.Close();
+            Assert.Equal(At(630, 361), _window.Engine.Plan.Steps[0].Position);
+            Assert.Equal(At(1279, 719), _window.Engine.Plan.Steps[1].Position);
+        });
+    }
+
+    [Fact]
+    public void A_point_gets_its_own_key_and_the_trigger_rests_meanwhile()
+    {
+        _wpf.Run(() =>
+        {
+            _window.ToggleOption.IsChecked = true;
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(50, 50));
+        });
+        Press(InputBinding.Key(0x86)); // the trigger
+        _wpf.Run(() => Click(Overlay.PointCap));
+        Press(InputBinding.Key(0x85));
+        Until.True(() => _wpf.Run(() => Overlay.PointCap.Legend) == "F22", "key of the point");
+        Assert.False(_window.Engine.IsRunning);
+        _wpf.Run(() =>
+        {
+            Overlay.Close();
+            Assert.Equal(0x85, Assert.Single(_window.Engine.Plan.Steps).Output.VirtualKey);
+        });
+    }
+
+    [Fact]
+    public void The_shortcut_opens_and_closes_the_editor()
+    {
+        var handle = _wpf.Run(() => new System.Windows.Interop.WindowInteropHelper(_window).Handle);
+        void Shortcut() => _wpf.Run(() => SendMessage(handle, NativeMethods.WM_HOTKEY, new IntPtr(1), IntPtr.Zero));
+        Shortcut();
+        Assert.NotNull(_wpf.Run(() => _window.Overlay));
+        Shortcut();
+        Assert.Null(_wpf.Run(() => _window.Overlay));
+    }
+
+    [Fact]
+    public void Dragging_a_marker_moves_its_point()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(100, 200));
+            var pixels = VisualTreeHelper.GetDpi(Overlay).DpiScaleX;
+            Overlay.AllMarkers[0].RaiseEvent(new DragDeltaEventArgs(30 / pixels, -15 / pixels));
+            Overlay.UpdateLayout();
+            Assert.Equal(At(130, 185), PixelUnder(Overlay.AllMarkers[0]));
+            Overlay.Close();
+            Assert.Equal(At(130, 185), Assert.Single(_window.Engine.Plan.Steps).Position);
+        });
+    }
+
+    [RealMouseFact]
+    public void Real_mouse_places_and_drags_a_point_and_the_macro_clicks_there()
+    {
+        var sender = new WindowsInputSender();
+        var clicks = new List<ScreenPoint>();
+        var target = _wpf.Run(() =>
+        {
+            _window.Left = -5000;
+            _window.OverlayArea = new Int32Rect(0, 0, 900, 600);
+            var window = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = Brushes.White,
+                Left = 0, Top = 0, Width = 900, Height = 600, Topmost = true, ShowActivated = false,
+            };
+            window.MouseLeftButtonDown += (_, _) =>
+            {
+                Assert.True(NativeMethods.GetCursorPos(out var at));
+                clicks.Add(new ScreenPoint(at.X, at.Y));
+            };
+            window.Show();
+            _window.PointsOption.IsChecked = true;
+            return window;
+        });
+        try
+        {
+            var first = new MacroStep(InputBinding.LeftClick, new ScreenPoint(300, 400), 1, TimeSpan.Zero);
+            sender.Press(first);
+            sender.Release(first);
+            Until.True(() => _wpf.Run(() => Overlay.AllMarkers.Count) == 1, "point added by a click");
+            Assert.Equal(first.Position, _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])));
+
+            sender.Press(first);
+            Thread.Sleep(100);
+            Assert.True(SetCursorPos(330, 410));
+            Thread.Sleep(100);
+            Assert.True(SetCursorPos(350, 420));
+            Thread.Sleep(100);
+            sender.Release(first);
+            var moved = new ScreenPoint(350, 420);
+            Until.True(() => _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])).Equals(moved), "marker dragged");
+            Assert.Single(_wpf.Run(() => Overlay.AllMarkers));
+
+            _wpf.Run(() =>
+            {
+                Overlay.Close();
+                _window.LimitBox.Text = "3";
+            });
+            Assert.Empty(clicks); // the editor kept every click to itself
+            Assert.True(SetCursorPos(10, 10));
+            _window.Engine.Start();
+            Until.True(() => _wpf.Run(() => clicks.Count) == 3, "three clicks on the window below");
+            Assert.All(clicks, place => Assert.Equal(moved, place));
+        }
+        finally
+        {
+            _wpf.Run(target.Close);
+        }
+    }
+
+    private ScreenPoint PixelUnder(PointMarker marker)
+    {
+        // Not marker.PointToScreen: it rounds the centre of a pixel up to the next one.
+        var corner = Overlay.PointToScreen(new Point(0, 0));
+        var centre = marker.TransformToAncestor(Overlay).Transform(new Point(PointMarker.Diameter / 2, PointMarker.Diameter / 2));
+        var scale = VisualTreeHelper.GetDpi(Overlay).DpiScaleX;
+        return new ScreenPoint((int)Math.Floor(corner.X + (centre.X * scale)), (int)Math.Floor(corner.Y + (centre.Y * scale)));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     [Fact]
     public void Toggle_mode_runs_from_the_trigger_and_the_stop_button_ends_it()
