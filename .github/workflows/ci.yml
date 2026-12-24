@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Unit tests
+            filter: Category!=Desktop
+          - name: Desktop tests # real hooks, real input, real window
+            filter: Category=Desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet build Tikir.sln -c Release --nologo
+      - run: dotnet test Tikir.sln -c Release --no-build --nologo --filter "${{ matrix.filter }}"

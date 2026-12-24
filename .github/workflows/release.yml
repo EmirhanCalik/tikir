@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 9.0.x
+      - name: Check that the tag matches the project version
+        shell: bash
+        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/Tikir/Tikir.csproj
+      - run: dotnet build Tikir.sln -c Release --nologo
+      - run: dotnet test Tikir.sln -c Release --no-build --nologo
+      - name: Collect files
+        shell: bash
+        run: |
+          mkdir dist
+          cp src/Tikir/bin/Release/net48/Tikir.exe dist/
+          cd dist && sha256sum --text Tikir.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/Tikir.exe
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Tikir.exe dist/SHA256SUMS.txt --title "Tıkır ${GITHUB_REF_NAME#v}" --generate-notes

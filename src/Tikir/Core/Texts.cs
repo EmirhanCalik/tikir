@@ -1,0 +1,50 @@
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Tikir.Core;
+
+/// <summary>All interface text. Each entry has the same order: Turkish, English.</summary>
+public static class Texts
+{
+    public static IReadOnlyDictionary<string, (string Turkish, string English)> All { get; } =
+        new Dictionary<string, (string, string)>
+        {
+            ["Trigger"] = ("Tetikleyici", "Trigger"),
+            ["Output"] = ("Basılacak tuş", "Key to press"),
+            ["ChangeTrigger"] = ("Tetikleyiciyi değiştir", "Change trigger"),
+            ["ChangeOutput"] = ("Basılacak tuşu değiştir", "Change key to press"),
+            ["Listening"] = ("Bir tuşa bas", "Press a key"),
+            ["ListeningHint"] = ("Klavyeden bir tuşa ya da fare düğmesine bas", "Press any keyboard key or mouse button"),
+            ["Presses"] = ("basış", "presses"),
+            ["Rate"] = ("Saniyede basış", "Presses per second"),
+            ["Mode"] = ("Çalışma şekli", "Mode"),
+            ["Hold"] = ("Basılı tut", "Hold"),
+            ["Toggle"] = ("Aç / kapat", "Toggle"),
+            ["Limit"] = ("Şu kadar basınca dur", "Stop after"),
+            ["LimitHint"] = ("0 = sınırsız", "0 = no limit"),
+            ["Stop"] = ("Durdur", "Stop"),
+            ["ReadyHold"] = ("Hazır. Çalıştırmak için {0} basılı tut", "Ready. Hold {0} to run"),
+            ["ReadyToggle"] = ("Hazır. Başlatmak için {0}", "Ready. Press {0} to start"),
+            ["RunningHold"] = ("Çalışıyor. Bırakınca durur", "Running. Release to stop"),
+            ["RunningToggle"] = ("Çalışıyor. Durdurmak için {0}", "Running. Press {0} to stop"),
+            ["PausedMouse"] = ("Bekliyor. İmleci bu pencereden çıkar", "Waiting. Move the pointer off this window"),
+            ["PausedKey"] = ("Bekliyor. Tuşun gideceği pencereye geç", "Waiting. Switch to the target window"),
+            ["LimitReached"] = ("Sınıra ulaştı ve durdu", "Limit reached, stopped"),
+            ["Blocked"] = ("Windows tuş göndermeyi engelledi", "Windows blocked the input"),
+            ["HookFailed"] = ("Windows tuş dinlemeye izin vermedi. Tıkır'ı yeniden başlat", "Windows refused key listening. Restart Tıkır"),
+            ["ToLight"] = ("Açık temaya geç", "Switch to light theme"),
+            ["ToDark"] = ("Koyu temaya geç", "Switch to dark theme"),
+            ["SwitchLanguage"] = ("Switch to English", "Türkçeye geç"),
+            ["Minimize"] = ("Küçült", "Minimize"),
+            ["Close"] = ("Kapat", "Close"),
+        };
+
+    public static string Get(string key, AppLanguage language)
+    {
+        var (turkish, english) = All[key];
+        return language == AppLanguage.Turkish ? turkish : english;
+    }
+
+    public static CultureInfo Culture(AppLanguage language) =>
+        CultureInfo.GetCultureInfo(language == AppLanguage.Turkish ? "tr-TR" : "en-US");
+}
