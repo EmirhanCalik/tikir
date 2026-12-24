@@ -326,63 +326,57 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         });
     }
 
+    [Fact]
+    public void Click_target_reports_where_it_was_clicked()
+    {
+        // Checks the helper of the next test without touching the mouse.
+        using var target = new ClickTarget(-20000, -20000);
+        Assert.Empty(target.Clicks);
+        SendMessage(target.Window, 0x0201, new IntPtr(1), new IntPtr((40 << 16) | 30)); // WM_LBUTTONDOWN at 30, 40
+        Until.True(() => target.Clicks == ClickTarget.At(new ScreenPoint(-19970, -19960)), "click reported");
+    }
+
     [RealMouseFact]
     public void Real_mouse_places_and_drags_a_point_and_the_macro_clicks_there()
     {
         var sender = new WindowsInputSender();
-        var clicks = new List<ScreenPoint>();
-        var target = _wpf.Run(() =>
+        using var target = new ClickTarget(0, 0);
+        _wpf.Run(() =>
         {
             _window.Left = -5000;
             _window.OverlayArea = new Int32Rect(0, 0, 900, 600);
-            var window = new Window
-            {
-                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = Brushes.White,
-                Left = 0, Top = 0, Width = 900, Height = 600, Topmost = true, ShowActivated = false,
-            };
-            window.MouseLeftButtonDown += (_, _) =>
-            {
-                Assert.True(NativeMethods.GetCursorPos(out var at));
-                clicks.Add(new ScreenPoint(at.X, at.Y));
-            };
-            window.Show();
             _window.PointsOption.IsChecked = true;
-            return window;
         });
-        try
-        {
-            var first = new MacroStep(InputBinding.LeftClick, new ScreenPoint(300, 400), 1, TimeSpan.Zero);
-            sender.Press(first);
-            sender.Release(first);
-            Until.True(() => _wpf.Run(() => Overlay.AllMarkers.Count) == 1, "point added by a click");
-            Assert.Equal(first.Position, _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])));
 
-            sender.Press(first);
-            Thread.Sleep(100);
-            Assert.True(SetCursorPos(330, 410));
-            Thread.Sleep(100);
-            Assert.True(SetCursorPos(350, 420));
-            Thread.Sleep(100);
-            sender.Release(first);
-            var moved = new ScreenPoint(350, 420);
-            Until.True(() => _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])).Equals(moved), "marker dragged");
-            Assert.Single(_wpf.Run(() => Overlay.AllMarkers));
+        var first = new MacroStep(InputBinding.LeftClick, new ScreenPoint(300, 400), 1, TimeSpan.Zero);
+        sender.Press(first);
+        sender.Release(first);
+        Until.True(() => _wpf.Run(() => Overlay.AllMarkers.Count) == 1, "point added by a click");
+        Assert.Equal(first.Position, _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])));
 
-            _wpf.Run(() =>
-            {
-                Overlay.Close();
-                _window.LimitBox.Text = "3";
-            });
-            Assert.Empty(clicks); // the editor kept every click to itself
-            Assert.True(SetCursorPos(10, 10));
-            _window.Engine.Start();
-            Until.True(() => _wpf.Run(() => clicks.Count) == 3, "three clicks on the window below");
-            Assert.All(clicks, place => Assert.Equal(moved, place));
-        }
-        finally
+        sender.Press(first);
+        Thread.Sleep(100);
+        Assert.True(SetCursorPos(330, 410));
+        Thread.Sleep(100);
+        Assert.True(SetCursorPos(350, 420));
+        Thread.Sleep(100);
+        sender.Release(first);
+        var moved = new ScreenPoint(350, 420);
+        Until.True(() => _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])).Equals(moved), "marker dragged");
+        Assert.Single(_wpf.Run(() => Overlay.AllMarkers));
+
+        _wpf.Run(() =>
         {
-            _wpf.Run(target.Close);
-        }
+            Overlay.Close();
+            _window.LimitBox.Text = "3";
+        });
+        Assert.Empty(target.Clicks); // the editor kept every click to itself
+        Assert.True(SetCursorPos(10, 10));
+        _window.Engine.Start();
+        Until.True(() => _window.Engine.State == EngineState.LimitReached, "limit reached");
+        var place = ClickTarget.At(moved);
+        Until.True(() => target.Clicks.Length >= (place.Length * 3) + 2, "three clicks on the other program");
+        Assert.Equal(string.Join(" ", place, place, place), target.Clicks);
     }
 
     private ScreenPoint PixelUnder(PointMarker marker)
