@@ -20,8 +20,15 @@ namespace Tikir;
 public partial class MainWindow : Window
 {
     private const string PointsShortcut = "Ctrl + F8";
-    private const int PointsHotKeyId = 1;
-    private const uint F8 = 0x77;
+    private const string NextShortcut = "Ctrl + F7";
+    private const string TurnOffShortcut = "Ctrl + F9";
+    private const uint F7 = 0x76, F8 = 0x77, F9 = 0x78;
+
+    // Window messages carry these ids. The emergency shortcut also works with Shift or Alt down,
+    // because a macro can be pressing one of them at that moment.
+    internal const int PointsHotKeyId = 1, NextHotKeyId = 2, TurnOffHotKeyId = 3;
+    private static readonly uint[] TurnOffExtras =
+        [0, NativeMethods.MOD_SHIFT, NativeMethods.MOD_ALT, NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT];
 
     private static readonly TimeSpan MinTapGap = TimeSpan.FromMilliseconds(170);
 
@@ -38,7 +45,9 @@ public partial class MainWindow : Window
     private Action? _listenDone;
     private PointOverlay? _overlay;
     private volatile bool _editingPoints; // read on the hook thread
-    private bool _shortcutWorks;
+    private bool _pointsShortcutWorks;
+    private bool _nextShortcutWorks;
+    private bool _turnOffShortcutWorks;
     private bool _hookFailed;
     private bool _syncing;
     private bool _wasRunning;
@@ -59,6 +68,7 @@ public partial class MainWindow : Window
         _listenTimeout.Tick += (_, _) => StopListening();
 
         ApplyTheme();
+        ApplyOnTop();
         NameBox.MaxLength = Macro.MaxNameLength;
         ShowMacro();
         ApplyLanguage();
@@ -75,6 +85,9 @@ public partial class MainWindow : Window
     /// <summary>What the point editor covers. Null means every monitor. Settable for tests.</summary>
     internal Int32Rect? OverlayArea { get; set; }
 
+    /// <summary>Plays a sound. Settable for tests.</summary>
+    internal Action<Cue> CuePlayer { get; set; } = Cues.Play;
+
     internal RepeatEngine Engine => _engine;
 
     internal PointOverlay? Overlay => _overlay;
@@ -90,9 +103,15 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
         var source = (HwndSource)PresentationSource.FromVisual(this);
         source.AddHook(OnWindowMessage);
-        _shortcutWorks = NativeMethods.RegisterHotKey(
-            source.Handle, PointsHotKeyId, NativeMethods.MOD_CONTROL | NativeMethods.MOD_NOREPEAT, F8);
+        _pointsShortcutWorks = RegisterShortcut(source.Handle, PointsHotKeyId, F8);
+        _nextShortcutWorks = RegisterShortcut(source.Handle, NextHotKeyId, F7);
+        for (var i = 0; i < TurnOffExtras.Length; i++)
+        {
+            _turnOffShortcutWorks |= RegisterShortcut(source.Handle, TurnOffHotKeyId + i, F9, TurnOffExtras[i]) && i == 0;
+        }
+
         ShowPlace();
+        ShowShortcuts();
         var round = NativeMethods.DWMWCP_ROUND; // Windows 11 only. Windows 10 ignores it.
         _ = NativeMethods.DwmSetWindowAttribute(
             source.Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
@@ -102,7 +121,11 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         FinishRename(keep: true);
-        NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, PointsHotKeyId);
+        for (var id = PointsHotKeyId; id < TurnOffHotKeyId + TurnOffExtras.Length; id++)
+        {
+            NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, id);
+        }
+
         _overlay?.Close();
     }
 
@@ -123,6 +146,9 @@ public partial class MainWindow : Window
         base.OnMouseDown(e);
         Keyboard.ClearFocus();
     }
+
+    private static bool RegisterShortcut(IntPtr window, int id, uint key, uint extra = 0) =>
+        NativeMethods.RegisterHotKey(window, id, NativeMethods.MOD_CONTROL | NativeMethods.MOD_NOREPEAT | extra, key);
 
     private string T(string key) => Texts.Get(key, _settings.Language);
 
@@ -204,6 +230,15 @@ public partial class MainWindow : Window
     {
         ChangeMacro(() => add());
         StartRename();
+    }
+
+    private void UseNextMacro()
+    {
+        if (_settings.Macros.Count > 1)
+        {
+            ChangeMacro(() => _settings.SelectNext());
+            Play(Cue.NextMacro);
+        }
     }
 
     /// <summary>Runs a change to the list, or to which macro is in use, and shows the result.</summary>
@@ -427,20 +462,83 @@ public partial class MainWindow : Window
 
     private IntPtr OnWindowMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (message == NativeMethods.WM_HOTKEY && wParam.ToInt32() == PointsHotKeyId)
+        if (message != NativeMethods.WM_HOTKEY)
         {
-            handled = true;
-            if (_overlay is null)
-            {
+            return IntPtr.Zero;
+        }
+
+        handled = true;
+        switch (wParam.ToInt32())
+        {
+            case PointsHotKeyId when _overlay is null:
                 EditPoints();
-            }
-            else
-            {
+                break;
+            case PointsHotKeyId:
                 _overlay.Close();
-            }
+                break;
+            case NextHotKeyId:
+                UseNextMacro();
+                break;
+            default:
+                TurnOff();
+                break;
         }
 
         return IntPtr.Zero;
+    }
+
+    private void ShowShortcuts()
+    {
+        MacroButton.ToolTip = T("ChooseMacro")
+            + (_nextShortcutWorks ? Environment.NewLine + T("NextMacro").Replace("{0}", NextShortcut) : "");
+        ShowOff();
+    }
+
+    // Emergency switch
+
+    /// <summary>
+    /// Stops everything and keeps it stopped. The shortcut only ever turns off: someone who presses it
+    /// twice in a hurry must not start the macro again.
+    /// </summary>
+    private void TurnOff()
+    {
+        _router.IsOff = true;
+        StopListening();
+        _overlay?.Close();
+        ShowOff();
+        RefreshStatus();
+        Play(Cue.Off);
+    }
+
+    private void OnToggleOff(object sender, RoutedEventArgs e)
+    {
+        if (!_router.IsOff)
+        {
+            TurnOff();
+            return;
+        }
+
+        _router.IsOff = false;
+        ShowOff();
+        RefreshStatus();
+    }
+
+    private void ShowOff()
+    {
+        var off = _router.IsOff;
+        OffButton.Style = (Style)FindResource(off ? "StopButton" : "OffButton"); // turning on is the main action then
+        OffLabel.Text = T(off ? "TurnOn" : "TurnOff");
+        OffShortcut.Text = off || !_turnOffShortcutWorks ? "" : "   " + TurnOffShortcut;
+        OffButton.ToolTip = off ? null : T("TurnOffHint");
+        AutomationProperties.SetName(OffButton, OffLabel.Text);
+    }
+
+    private void Play(Cue cue)
+    {
+        if (_settings.Sounds)
+        {
+            CuePlayer(cue);
+        }
     }
 
     private void EditPoints()
@@ -458,6 +556,7 @@ public partial class MainWindow : Window
             ShowActivated = ShowActivated,
         };
         _overlay.Closed += OnPointsEdited;
+        ApplyOnTop();
         _overlay.Show();
         if (ShowActivated)
         {
@@ -470,6 +569,7 @@ public partial class MainWindow : Window
         StopListening();
         _overlay = null;
         _editingPoints = false;
+        ApplyOnTop();
         UsePoints(Macro.Points.Count > 0);
         PointsOption.IsChecked = Macro.UsePoints;
         PointerOption.IsChecked = !Macro.UsePoints;
@@ -507,7 +607,7 @@ public partial class MainWindow : Window
         RatePanel.Visibility = Macro.UsePoints ? Visibility.Hidden : Visibility.Visible;
         PointsText.Visibility = Macro.UsePoints ? Visibility.Visible : Visibility.Hidden;
         PointsText.Text = T("PointsHint")
-            + (_shortcutWorks ? Environment.NewLine + T("PointsShortcut").Replace("{0}", PointsShortcut) : "");
+            + (_pointsShortcutWorks ? Environment.NewLine + T("PointsShortcut").Replace("{0}", PointsShortcut) : "");
         ShowLegends();
     }
 
@@ -616,6 +716,7 @@ public partial class MainWindow : Window
             OutputCap.IsActive = running;
             TriggerCap.SetDown(running);
             StopButton.IsEnabled = running;
+            Play(running ? Cue.Start : Cue.Stop);
         }
 
         var count = _engine.Count;
@@ -654,6 +755,11 @@ public partial class MainWindow : Window
         if (_hookFailed)
         {
             return T("HookFailed");
+        }
+
+        if (_router.IsOff)
+        {
+            return T("Off");
         }
 
         var hold = Macro.Mode == TriggerMode.Hold;
@@ -697,16 +803,40 @@ public partial class MainWindow : Window
         {
             Source = new Uri("/Tikir;component/Themes/" + _settings.Theme + ".xaml", UriKind.Relative),
         };
-        ShowThemeButton();
+        ShowTitleButtons();
     }
 
-    private void ShowThemeButton()
+    private void ShowTitleButtons()
     {
         var dark = _settings.Theme == AppTheme.Dark;
-        ThemeButton.Content = dark ? "\uE706" : "\uE708"; // sun or moon
-        var action = T(dark ? "ToLight" : "ToDark");
-        ThemeButton.ToolTip = action;
-        AutomationProperties.SetName(ThemeButton, action);
+        Show(ThemeButton, dark ? "\uE706" : "\uE708", dark ? "ToLight" : "ToDark"); // sun or moon
+        Show(PinButton, _settings.OnTop ? "\uE840" : "\uE718", _settings.OnTop ? "LeaveTop" : "KeepOnTop");
+        Show(SoundButton, _settings.Sounds ? "\uE767" : "\uE74F", _settings.Sounds ? "SoundOff" : "SoundOn");
+
+        void Show(Button button, string icon, string action)
+        {
+            button.Content = icon;
+            button.ToolTip = T(action);
+            AutomationProperties.SetName(button, T(action));
+        }
+    }
+
+    private void OnToggleOnTop(object sender, RoutedEventArgs e)
+    {
+        _settings.OnTop = !_settings.OnTop;
+        ApplyOnTop();
+        ShowTitleButtons();
+        _settings.Save(_settingsPath);
+    }
+
+    private void ApplyOnTop() => Topmost = _settings.OnTop && _overlay is null; // never above the point editor
+
+    private void OnToggleSounds(object sender, RoutedEventArgs e)
+    {
+        _settings.Sounds = !_settings.Sounds;
+        ShowTitleButtons();
+        Play(Cue.Start); // lets the user hear what was turned on
+        _settings.Save(_settingsPath);
     }
 
     private void OnToggleLanguage(object sender, RoutedEventArgs e)
@@ -724,7 +854,8 @@ public partial class MainWindow : Window
         }
 
         LanguageButton.Content = _settings.Language == AppLanguage.Turkish ? "TR" : "EN";
-        ShowThemeButton();
+        ShowTitleButtons();
+        ShowShortcuts();
         ShowName();
         ShowPlace();
         ShowRate();

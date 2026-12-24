@@ -20,7 +20,9 @@ A small, open source auto clicker and key repeater for Windows. Pick a trigger, 
 - **Hold or toggle:** run while the trigger is down, or start and stop with one press each.
 - **Points on the screen:** press `Ctrl + F8`, click where the macro should press, and give every point its own key, count and wait.
 - **Saved macros:** keep up to 50, each with its own name, keys, speed, mode, limit and points. Switch between them from the list at the top.
+- **Emergency off:** `Ctrl + F9` in any window stops the macro at once and keeps the trigger off until you turn it on again.
 - **0.1 to 500 presses per second**, with a counter and an optional limit.
+- Optional start and stop sounds, and a pin that keeps the window on top.
 - English and Turkish, dark and light theme. The first run follows Windows.
 - One small exe. No installer, no admin rights, no network access.
 
@@ -49,6 +51,14 @@ The box at the top shows the macro in use. Click it to pick another one, or to a
 
 There is no save button: every change goes straight into the macro in use. Only that macro listens to its trigger, so several macros can share the same key. Picking another macro stops the running one.
 
+`Ctrl + F7` switches to the next macro in any window. Tıkır can play a sound for it if you turn sounds on with the speaker button.
+
+### Emergency off
+
+Press `Ctrl + F9` in any window, or **Emergency off** in Tıkır. The running macro stops, the point editor closes, and no trigger works any more, whichever macro you pick. The shortcut only turns off, so pressing it twice is safe. To go on, click **Turn macros on** in Tıkır. Macros are also on again the next time you start Tıkır.
+
+If another program already uses one of these shortcuts, Tıkır does not show it. The buttons still work.
+
 ### Good to know
 
 - **SmartScreen warning:** the exe is not code signed, so Windows may show "Windows protected your PC". Check the file first (see below), then choose *More info*, *Run anyway*.
@@ -70,7 +80,7 @@ gh attestation verify Tikir.exe --repo EmirhanCalik/tikir
 
 ## Privacy
 
-To notice the trigger in other windows, Tıkır uses a Windows input hook. It compares each event with your trigger and drops it: nothing is stored or sent. With a mouse trigger the keyboard is only hooked while you assign a key, and the other way round. The code is in [`InputHook.cs`](src/Tikir/Native/InputHook.cs). `Ctrl + F8` is a normal Windows hotkey and needs no hook. Settings are in `%AppData%\Tikir\settings.json`.
+To notice the trigger in other windows, Tıkır uses a Windows input hook. It compares each event with your trigger and drops it: nothing is stored or sent. With a mouse trigger the keyboard is only hooked while you assign a key, and the other way round. The code is in [`InputHook.cs`](src/Tikir/Native/InputHook.cs). `Ctrl + F7`, `Ctrl + F8` and `Ctrl + F9` are normal Windows hotkeys and need no hook. Settings are in `%AppData%\Tikir\settings.json`.
 
 ## Build
 
@@ -81,7 +91,7 @@ dotnet build Tikir.sln -c Release
 dotnet test Tikir.sln -c Release
 ```
 
-The exe is written to `src/Tikir/bin/Release/net48`. The desktop tests open windows and send real F22 to F24 key presses. One test takes over the mouse and only runs with `CI=true`. Leave them all out with `--filter "Category!=Desktop"`.
+The exe is written to `src/Tikir/bin/Release/net48`. The desktop tests open windows and send real F22 to F24 key presses. Two tests take over the mouse or the keyboard and only run with `CI=true`. Leave them all out with `--filter "Category!=Desktop"`.
 
 C#, WPF, .NET Framework 4.8. `Core` holds the logic and has no Windows calls, `Native` holds hooks, input and timing.
 

@@ -58,15 +58,15 @@ public sealed class WpfFixture : IDisposable
     }
 }
 
-/// <summary>For tests that take over the mouse. They run on the CI machine, not while someone is working.</summary>
+/// <summary>For tests that take over the mouse or the keyboard. They run on the CI machine, not while someone is working.</summary>
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class RealMouseFactAttribute : FactAttribute
+public sealed class RealInputFactAttribute : FactAttribute
 {
-    public RealMouseFactAttribute()
+    public RealInputFactAttribute()
     {
         if (Environment.GetEnvironmentVariable("CI") != "true")
         {
-            Skip = "Moves the mouse. Set CI=true to run it.";
+            Skip = "Takes over the mouse or the keyboard. Set CI=true to run it.";
         }
     }
 }
@@ -117,12 +117,15 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
 
     private static void Press(InputBinding key)
     {
-        foreach (var down in new[] { true, false })
-        {
-            var input = WindowsInputSender.Build(key, down, false);
-            input.Data.Keyboard.ExtraInfo = UIntPtr.Zero;
-            Assert.Equal(1u, NativeMethods.SendInput(1, [input], System.Runtime.InteropServices.Marshal.SizeOf(input)));
-        }
+        Send(key, down: true);
+        Send(key, down: false);
+    }
+
+    private static void Send(InputBinding key, bool down)
+    {
+        var input = WindowsInputSender.Build(key, down, false);
+        input.Data.Keyboard.ExtraInfo = UIntPtr.Zero;
+        Assert.Equal(1u, NativeMethods.SendInput(1, [input], System.Runtime.InteropServices.Marshal.SizeOf(input)));
     }
 
     [Fact]
@@ -354,7 +357,7 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         Until.True(() => target.Clicks == ClickTarget.At(new ScreenPoint(-19970, -19960)), "click reported");
     }
 
-    [RealMouseFact]
+    [RealInputFact]
     public void Real_mouse_places_and_drags_a_point_and_the_macro_clicks_there()
     {
         var sender = new WindowsInputSender();
@@ -530,6 +533,130 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+    private void Shortcut(int id) => _wpf.Run(() => SendMessage(
+        new System.Windows.Interop.WindowInteropHelper(_window).Handle, NativeMethods.WM_HOTKEY, new IntPtr(id), IntPtr.Zero));
+
+    [Fact]
+    public void Emergency_off_stops_the_macro_and_its_trigger_until_turned_on()
+    {
+        _wpf.Run(() => _window.ToggleOption.IsChecked = true);
+        Press(InputBinding.Key(0x86));
+        Until.True(() => _window.Engine.IsRunning, "running");
+        Shortcut(MainWindow.TurnOffHotKeyId);
+        Assert.False(_window.Engine.IsRunning);
+
+        Shortcut(MainWindow.TurnOffHotKeyId); // twice in a hurry stays off
+        Press(InputBinding.Key(0x86));
+        Thread.Sleep(100);
+        Assert.False(_window.Engine.IsRunning);
+        Assert.Equal(("Kapalı. Tetikleyici çalışmaz", "Makroları aç"), _wpf.Run(() => (_window.StatusText.Text, _window.OffLabel.Text)));
+
+        _wpf.Run(() => Click(_window.OffButton));
+        Assert.Equal("Acil kapat", _wpf.Run(() => _window.OffLabel.Text));
+        Press(InputBinding.Key(0x86));
+        Until.True(() => _window.Engine.IsRunning, "running again");
+        _wpf.Run(() => Click(_window.OffButton));
+        Assert.False(_window.Engine.IsRunning);
+    }
+
+    [Fact]
+    public void Emergency_off_survives_another_macro_and_closes_the_editor()
+    {
+        _wpf.Run(() =>
+        {
+            Choose(2); // a copy with the same trigger
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(10, 20));
+        });
+        Shortcut(MainWindow.TurnOffHotKeyId);
+        _wpf.Run(() =>
+        {
+            Assert.Null(_window.Overlay);
+            Choose(0);
+        });
+        Press(InputBinding.Key(0x86));
+        Thread.Sleep(100);
+        Assert.Equal(0, _window.Engine.Count);
+        Assert.Equal("Kapalı. Tetikleyici çalışmaz", _wpf.Run(() => _window.StatusText.Text));
+    }
+
+    [RealInputFact]
+    public void Emergency_shortcut_works_while_the_macro_presses_shift()
+    {
+        _wpf.Run(() =>
+        {
+            _window.ToggleOption.IsChecked = true;
+            _window.RateBox.Text = "200";
+            Click(_window.OutputCap);
+        });
+        Press(InputBinding.Key(0xA0, 0x2A));
+        Until.True(() => _window.Engine.Plan.Steps[0].Output.VirtualKey == 0xA0, "Shift assigned");
+        Until.True(() => _wpf.Run(() => _window.TriggerCap.Legend) == "F23", "trigger back");
+        Press(InputBinding.Key(0x86));
+        Until.True(() => _window.Engine.Count > 5, "running");
+        Send(InputBinding.Key(0xA2, 0x1D), down: true);
+        Press(InputBinding.Key(0x78, 0x43));
+        Send(InputBinding.Key(0xA2, 0x1D), down: false);
+        Until.True(() => !_window.Engine.IsRunning, "stopped by Ctrl + F9");
+    }
+
+    [Fact]
+    public void Next_macro_shortcut_goes_round()
+    {
+        Shortcut(MainWindow.NextHotKeyId); // only one macro: nothing to do
+        Assert.Equal("Makro 1", _wpf.Run(() => _window.MacroName.Text));
+        _wpf.Run(() => Choose(1));
+        foreach (var expected in new[] { "Makro 1", "Makro 2", "Makro 1" })
+        {
+            Shortcut(MainWindow.NextHotKeyId);
+            Assert.Equal(expected, _wpf.Run(() => _window.MacroName.Text));
+        }
+
+        Assert.Equal(0, Saved().Selected);
+    }
+
+    [Fact]
+    public void Window_stays_on_top_except_over_the_point_editor()
+    {
+        _wpf.Run(() =>
+        {
+            Click(_window.PinButton);
+            Assert.True(_window.Topmost);
+            _window.PointsOption.IsChecked = true;
+            Assert.False(_window.Topmost);
+            Overlay.Close();
+            Assert.True(_window.Topmost);
+        });
+        Assert.True(Saved().OnTop);
+        _wpf.Run(() => Click(_window.PinButton));
+        Assert.False(_wpf.Run(() => _window.Topmost));
+        Assert.False(Saved().OnTop);
+    }
+
+    [Fact]
+    public void Sounds_play_only_when_turned_on()
+    {
+        var played = new List<Cue>();
+        _wpf.Run(() =>
+        {
+            _window.CuePlayer = played.Add;
+            _window.ToggleOption.IsChecked = true;
+        });
+        Shortcut(MainWindow.TurnOffHotKeyId);
+        Assert.Empty(played);
+
+        _wpf.Run(() =>
+        {
+            Click(_window.OffButton);
+            Click(_window.SoundButton);
+        });
+        Assert.True(Saved().Sounds);
+        Press(InputBinding.Key(0x86));
+        Until.True(() => _wpf.Run(() => played.Count) == 2, "start sound");
+        Shortcut(MainWindow.TurnOffHotKeyId);
+        Assert.Equal([Cue.Start, Cue.Start, Cue.Stop, Cue.Off], _wpf.Run(() => played.ToArray()));
+    }
 
     [Fact]
     public void Toggle_mode_runs_from_the_trigger_and_the_stop_button_ends_it()

@@ -50,6 +50,12 @@ public sealed class AppSettings
     public AppLanguage Language { get; set; }
     public AppTheme Theme { get; set; }
 
+    /// <summary>Keep the window above other windows.</summary>
+    public bool OnTop { get; set; }
+
+    /// <summary>Play a short sound when a macro starts or stops.</summary>
+    public bool Sounds { get; set; }
+
     /// <summary>First run: follow the Windows language and theme.</summary>
     public static AppSettings CreateDefault(CultureInfo culture, bool systemUsesLightTheme)
     {
@@ -93,6 +99,13 @@ public sealed class AppSettings
         return true;
     }
 
+    /// <summary>Selects the next macro, or the first after the last. Returns false when there is only one.</summary>
+    public bool SelectNext()
+    {
+        Selected = (_selected + 1) % _macros.Count;
+        return _macros.Count > 1;
+    }
+
     /// <summary>Reads the file. A missing or damaged file, or a damaged value, falls back to the default.</summary>
     public static AppSettings Load(string path, AppSettings defaults)
     {
@@ -116,6 +129,8 @@ public sealed class AppSettings
         {
             Language = Parse(model.Language, defaults.Language),
             Theme = Parse(model.Theme, defaults.Theme),
+            OnTop = model.OnTop,
+            Sounds = model.Sounds,
         };
         settings._macros.Clear();
         settings._macros.AddRange((model.Macros ?? []).Where(m => m is not null).Take(MaxMacros).Select(m => ReadMacro(m!)));
@@ -142,6 +157,8 @@ public sealed class AppSettings
             Selected = Selected,
             Language = Language.ToString(),
             Theme = Theme.ToString(),
+            OnTop = OnTop,
+            Sounds = Sounds,
         };
 
         try
@@ -247,6 +264,8 @@ public sealed class AppSettings
         [DataMember(Name = "selected")] public int Selected { get; set; }
         [DataMember(Name = "language")] public string? Language { get; set; }
         [DataMember(Name = "theme")] public string? Theme { get; set; }
+        [DataMember(Name = "onTop")] public bool OnTop { get; set; }
+        [DataMember(Name = "sounds")] public bool Sounds { get; set; }
     }
 
     [DataContract]

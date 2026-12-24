@@ -29,7 +29,9 @@ internal static class NativeMethods
     internal const uint SWP_NOACTIVATE = 0x10;
 
     internal const int WM_HOTKEY = 0x312;
+    internal const uint MOD_ALT = 0x1;
     internal const uint MOD_CONTROL = 0x2;
+    internal const uint MOD_SHIFT = 0x4;
     internal const uint MOD_NOREPEAT = 0x4000;
     internal const uint MAPVK_VK_TO_VSC = 0;
     internal const uint MAPVK_VK_TO_CHAR = 2;

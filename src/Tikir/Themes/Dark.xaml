@@ -9,6 +9,7 @@
     <SolidColorBrush x:Key="KeySide" Color="#0C0D10" />
     <SolidColorBrush x:Key="Text" Color="#F1F2F4" />
     <SolidColorBrush x:Key="Muted" Color="#A3A9B5" />
+    <SolidColorBrush x:Key="Danger" Color="#FF8A80" />
     <SolidColorBrush x:Key="Accent" Color="#FFC533" />
     <SolidColorBrush x:Key="AccentSide" Color="#C98F0A" />
     <SolidColorBrush x:Key="OnAccent" Color="#1B1D22" />

@@ -85,6 +85,24 @@ public class SendInputTests
         Assert.Equal(typing, OwnWindow.IsTyping(key, editing));
 }
 
+public sealed class CueTests
+{
+    [Fact]
+    public void Every_cue_is_a_valid_wave_file()
+    {
+        foreach (Cue cue in System.Enum.GetValues(typeof(Cue)))
+        {
+            var bytes = Cues.CreateWave(Cues.Notes(cue));
+            Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
+            Assert.Equal(bytes.Length - 8, System.BitConverter.ToInt32(bytes, 4));
+            Assert.Equal(bytes.Length - 44, System.BitConverter.ToInt32(bytes, 40));
+            using var stream = new System.IO.MemoryStream(bytes);
+            using var player = new System.Media.SoundPlayer(stream);
+            player.Load(); // throws when the header is wrong
+        }
+    }
+}
+
 /// <summary>
 /// Real hooks and real SendInput, with F22-F24 only: no normal keyboard has them and no program reacts to them.
 /// Needs a desktop session. Skip with --filter Category!=Desktop.

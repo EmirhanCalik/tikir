@@ -25,6 +25,7 @@ public sealed class InputRouter
     private Action<InputBinding>? _capture;
     private InputBinding? _swallow;
     private bool _triggerDown;
+    private bool _off;
 
     /// <param name="engine">Engine to start and stop.</param>
     /// <param name="trigger">Key or button that starts the engine.</param>
@@ -46,6 +47,34 @@ public sealed class InputRouter
             lock (_gate)
             {
                 return _swallow is not null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The emergency switch. While off, the trigger does nothing. Set under the same lock that starts
+    /// the engine, so a trigger press at the same moment cannot start it again.
+    /// </summary>
+    public bool IsOff
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _off;
+            }
+        }
+
+        set
+        {
+            lock (_gate)
+            {
+                _off = value;
+            }
+
+            if (value)
+            {
+                _engine.Stop();
             }
         }
     }
@@ -151,7 +180,7 @@ public sealed class InputRouter
         }
 
         _triggerDown = true;
-        if (_ignoreTrigger(input))
+        if (_off || _ignoreTrigger(input))
         {
             return;
         }

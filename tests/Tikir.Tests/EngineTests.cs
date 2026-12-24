@@ -338,6 +338,28 @@ public sealed class InputRouterTests : IDisposable
         Assert.False(_engine.IsRunning);
     }
 
+    [Theory]
+    [InlineData(TriggerMode.Hold)]
+    [InlineData(TriggerMode.Toggle)]
+    public void Off_stops_and_only_a_fresh_press_starts_again_afterwards(TriggerMode mode)
+    {
+        var router = Create(mode);
+        router.Handle(F6, true);
+        Assert.True(_engine.IsRunning);
+        router.IsOff = true;
+        Assert.False(_engine.IsRunning);
+        router.Handle(F6, false);
+        router.Handle(F6, true);
+        Assert.False(_engine.IsRunning);
+
+        router.IsOff = false;
+        router.Handle(F6, true); // auto-repeat of a key that went down while off
+        Assert.False(_engine.IsRunning);
+        router.Handle(F6, false);
+        router.Handle(F6, true);
+        Assert.True(_engine.IsRunning);
+    }
+
     [Fact]
     public void Other_keys_do_nothing()
     {

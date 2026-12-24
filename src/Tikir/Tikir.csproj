@@ -4,7 +4,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>Tikir</AssemblyName>
     <RootNamespace>Tikir</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Tıkır</Product>
     <AssemblyTitle>Tıkır</AssemblyTitle>
     <Description>Tıkır - auto clicker and key repeater</Description>

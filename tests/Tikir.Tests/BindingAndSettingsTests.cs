@@ -204,6 +204,18 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Window_options_are_off_in_older_files_and_are_saved()
+    {
+        Write("{\"rate\":5}");
+        var settings = AppSettings.Load(FilePath, new AppSettings());
+        Assert.Equal((false, false), (settings.OnTop, settings.Sounds));
+        settings.OnTop = settings.Sounds = true;
+        settings.Save(FilePath);
+        settings = AppSettings.Load(FilePath, new AppSettings());
+        Assert.Equal((true, true), (settings.OnTop, settings.Sounds));
+    }
+
+    [Fact]
     public void Points_mode_without_a_usable_point_is_off()
     {
         Write("{\"usePoints\":true,\"points\":[]}");

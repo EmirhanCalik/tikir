@@ -22,10 +22,12 @@
                 <Button x:Name="ThemeButton" DockPanel.Dock="Right" Style="{StaticResource TitleButton}" FontSize="14" Click="OnToggleTheme" />
                 <Button x:Name="LanguageButton" DockPanel.Dock="Right" Style="{StaticResource TitleButton}" FontFamily="Segoe UI" FontWeight="SemiBold"
                         Click="OnToggleLanguage" ToolTip="{DynamicResource Text.SwitchLanguage}" AutomationProperties.Name="{DynamicResource Text.SwitchLanguage}" />
+                <Button x:Name="SoundButton" DockPanel.Dock="Right" Style="{StaticResource TitleButton}" FontSize="14" Click="OnToggleSounds" />
+                <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource TitleButton}" FontSize="14" Click="OnToggleOnTop" />
             </DockPanel>
 
             <Grid Margin="0,8,0,0">
-                <Button x:Name="MacroButton" Style="{StaticResource MacroButton}" Click="OnMacroMenu" ToolTip="{DynamicResource Text.ChooseMacro}">
+                <Button x:Name="MacroButton" Style="{StaticResource MacroButton}" Click="OnMacroMenu">
                     <TextBlock x:Name="MacroName" TextTrimming="CharacterEllipsis" />
                 </Button>
                 <TextBox x:Name="NameBox" Style="{StaticResource NumberBox}" FontFamily="Segoe UI" FontSize="14" TextAlignment="Left"
@@ -138,8 +140,18 @@
                          AutomationProperties.Name="{DynamicResource Text.Limit}" />
             </Grid>
 
-            <Button x:Name="StopButton" Style="{StaticResource StopButton}" Margin="0,20,0,0" IsEnabled="False"
-                    Content="{DynamicResource Text.Stop}" Click="OnStop" />
+            <Grid Margin="0,20,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="StopButton" Style="{StaticResource StopButton}" IsEnabled="False"
+                        Content="{DynamicResource Text.Stop}" Click="OnStop" />
+                <Button x:Name="OffButton" Grid.Column="2" Style="{StaticResource OffButton}" Click="OnToggleOff">
+                    <TextBlock><Run x:Name="OffLabel" /><Run x:Name="OffShortcut" FontWeight="Normal" FontSize="12" Foreground="{DynamicResource Muted}" /></TextBlock>
+                </Button>
+            </Grid>
         </StackPanel>
     </Border>
 </Window>

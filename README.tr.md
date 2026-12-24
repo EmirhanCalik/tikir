@@ -18,7 +18,9 @@ Windows için küçük, açık kaynaklı bir otomatik tıklama ve tuş tekrarlam
 - **Basılı tut veya aç / kapat:** tetikleyici basılıyken çalışır ya da bir basışla başlar, bir basışla durur.
 - **Ekranda noktalar:** `Ctrl + F8` bas, makronun basacağı yerlere tıkla. Her noktanın tuşu, basış sayısı ve beklemesi ayrı ayarlanır.
 - **Kayıtlı makrolar:** 50 taneye kadar sakla. Her birinin adı, tuşları, hızı, çalışma şekli, sınırı ve noktaları ayrıdır. Üstteki listeden birinden diğerine geç.
+- **Acil kapatma:** herhangi bir pencerede `Ctrl + F9` makroyu hemen durdurur ve sen açana kadar tetikleyiciyi kapalı tutar.
 - **Saniyede 0,1 ile 500 basış**, sayaç ve isteğe bağlı sınır.
+- İsteğe bağlı başlama ve durma sesi, pencereyi üstte tutan raptiye.
 - Türkçe ve İngilizce, koyu ve açık tema. İlk açılışta Windows ayarına uyar.
 - Tek küçük exe. Kurulum, yönetici izni ve ağ erişimi yok.
 
@@ -47,6 +49,14 @@ Hedef Tıkır'ın kendi penceresiyse basışlar duraklar, böylece kendi düğme
 
 Kaydet düğmesi yok: her değişiklik doğrudan kullanılan makroya yazılır. Yalnızca o makro tetikleyicisini dinler, bu yüzden birkaç makro aynı tuşu kullanabilir. Başka makro seçmek çalışanı durdurur.
 
+`Ctrl + F7` herhangi bir pencerede sonraki makroya geçer. Hoparlör düğmesiyle sesleri açarsan geçişte ses de çalar.
+
+### Acil kapatma
+
+Herhangi bir pencerede `Ctrl + F9` bas ya da Tıkır'da **Acil kapat** seç. Çalışan makro durur, nokta düzenleyici kapanır ve hangi makroyu seçersen seç tetikleyici çalışmaz. Kısayol yalnızca kapatır, bu yüzden iki kez basmak sorun olmaz. Devam etmek için Tıkır'da **Makroları aç** düğmesine tıkla. Tıkır'ı yeniden başlattığında da makrolar açık gelir.
+
+Bu kısayollardan birini başka bir program kullanıyorsa Tıkır onu göstermez. Düğmeler yine çalışır.
+
 ### Bilmen gerekenler
 
 - **SmartScreen uyarısı:** exe'nin kod imzası yok, bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" diyebilir. Önce dosyayı doğrula (aşağıda), sonra *Ek bilgi*, *Yine de çalıştır* seç.
@@ -68,7 +78,7 @@ Dosya özeti her sürümdeki `SHA256SUMS.txt` içindedir.
 
 ## Gizlilik
 
-Tıkır, tetikleyiciyi başka pencerelerde de fark etmek için Windows giriş kancası kullanır. Her olayı tetikleyiciyle karşılaştırır ve bırakır: hiçbir şey saklanmaz, gönderilmez. Tetikleyici fare düğmesiyse klavye yalnızca tuş atarken dinlenir, tersi de geçerli. Kod [`InputHook.cs`](src/Tikir/Native/InputHook.cs) dosyasında. `Ctrl + F8` sıradan bir Windows kısayoludur, kanca gerektirmez. Ayarlar `%AppData%\Tikir\settings.json` içinde.
+Tıkır, tetikleyiciyi başka pencerelerde de fark etmek için Windows giriş kancası kullanır. Her olayı tetikleyiciyle karşılaştırır ve bırakır: hiçbir şey saklanmaz, gönderilmez. Tetikleyici fare düğmesiyse klavye yalnızca tuş atarken dinlenir, tersi de geçerli. Kod [`InputHook.cs`](src/Tikir/Native/InputHook.cs) dosyasında. `Ctrl + F7`, `Ctrl + F8` ve `Ctrl + F9` sıradan Windows kısayollarıdır, kanca gerektirmez. Ayarlar `%AppData%\Tikir\settings.json` içinde.
 
 ## Derleme
 
@@ -79,7 +89,7 @@ dotnet build Tikir.sln -c Release
 dotnet test Tikir.sln -c Release
 ```
 
-Exe `src/Tikir/bin/Release/net48` klasörüne yazılır. Masaüstü testleri pencere açar ve gerçek F22-F24 basışları gönderir. Bir test fareyi ele geçirir ve yalnızca `CI=true` ile çalışır. Hepsini atlamak için: `--filter "Category!=Desktop"`.
+Exe `src/Tikir/bin/Release/net48` klasörüne yazılır. Masaüstü testleri pencere açar ve gerçek F22-F24 basışları gönderir. İki test fareyi ya da klavyeyi ele geçirir ve yalnızca `CI=true` ile çalışır. Hepsini atlamak için: `--filter "Category!=Desktop"`.
 
 C#, WPF, .NET Framework 4.8. `Core` mantığı içerir ve Windows çağrısı yapmaz; kancalar, giriş ve zamanlama `Native` içindedir.
 
