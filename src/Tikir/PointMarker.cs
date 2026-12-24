@@ -23,8 +23,16 @@ public sealed class PointMarker : Thumb
     {
         Width = Diameter;
         Height = Diameter;
-        RenderTransformOrigin = new Point(0.5, 0.5);
-        RenderTransform = _scale;
+    }
+
+    public override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+
+        // Scale the drawing, not the marker: a Thumb measures drags in its own, scaled units.
+        var drawing = (UIElement)GetVisualChild(0);
+        drawing.RenderTransformOrigin = new Point(0.5, 0.5);
+        drawing.RenderTransform = _scale;
     }
 
     public int Number

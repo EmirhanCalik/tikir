@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls.Primitives;
@@ -327,6 +328,25 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
     }
 
     [Fact]
+    public void Growing_marker_keeps_the_scale_that_dragging_is_measured_in()
+    {
+        _wpf.Run(() =>
+        {
+            _window.PointsOption.IsChecked = true;
+            Overlay.AddPoint(At(100, 200));
+        });
+        var widths = new List<double>();
+        for (var i = 0; i < 20; i++)
+        {
+            widths.Add(_wpf.Run(() => Overlay.AllMarkers[0].TransformToAncestor(Overlay)
+                .TransformBounds(new Rect(0, 0, PointMarker.Diameter, PointMarker.Diameter)).Width));
+            Thread.Sleep(10);
+        }
+
+        Assert.All(widths, width => Assert.Equal(PointMarker.Diameter, width, 3));
+    }
+
+    [Fact]
     public void Click_target_reports_where_it_was_clicked()
     {
         // Checks the helper of the next test without touching the mouse.
@@ -362,8 +382,8 @@ public sealed class WindowTests : IClassFixture<WpfFixture>, IDisposable
         Thread.Sleep(100);
         sender.Release(first);
         var moved = new ScreenPoint(350, 420);
-        Until.True(() => _wpf.Run(() => PixelUnder(Overlay.AllMarkers[0])).Equals(moved), "marker dragged");
-        Assert.Single(_wpf.Run(() => Overlay.AllMarkers));
+        Thread.Sleep(300);
+        Assert.Equal(moved, Assert.Single(_wpf.Run(() => Overlay.AllMarkers.Select(PixelUnder).ToList())));
 
         _wpf.Run(() =>
         {
